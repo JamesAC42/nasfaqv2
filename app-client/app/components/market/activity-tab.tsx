@@ -174,8 +174,10 @@ function Queue() {
     ? { buyQty: pick?.pending_buy_quantity ?? 0, sellQty: pick?.pending_sell_quantity ?? 0, n: pick?.pending_count ?? 0 }
     : { buyQty: total.buyQty, sellQty: total.sellQty, n: total.n };
   const asset = selected ? bySymbol.get(selected) : null;
-  // An empty queue has no pending flow, whatever the last fetch said (a batch just took it).
-  const points = mode === "current_tick" && !stats.n ? [] : (flow?.[mode] ?? []);
+  // An empty queue has no pending flow, whatever the last fetch said (a batch just took it). Right
+  // after picking another stock, the last fetch is still the old one's: nothing until the new one lands.
+  const flowIsPick = (flow?.symbol?.toUpperCase() ?? null) === (selected?.toUpperCase() ?? null);
+  const points = (mode === "current_tick" && !stats.n) || !flowIsPick ? [] : (flow?.[mode] ?? []);
   // Every window on its own time axis, so a lone minute of orders is one slim bar where it happened.
   const axis = now === null ? null : flowAxis(mode, { now, executeAt: executeAt?.getTime() ?? null });
   const slots = axis ? slotFlow(points, axis) : [];
@@ -186,7 +188,15 @@ function Queue() {
       : slots.reduce((sum, slot) => ({ buy: sum.buy + slot.buy, sell: sum.sell + slot.sell }), { buy: 0, sell: 0 });
   const flowSum = flowTotals.buy + flowTotals.sell;
   const flowBuyPct = flowSum ? Math.round((flowTotals.buy / flowSum) * 100) : 0;
-  const flowSplitText = !flowSum ? "" : !flowTotals.sell ? "ALL BUYS" : !flowTotals.buy ? "ALL SELLS" : `${flowBuyPct}% BUY · ${100 - flowBuyPct}% SELL`;
+  const flowSplit = !flowTotals.sell ? (
+    <span className={ui.up}>ALL BUYS</span>
+  ) : !flowTotals.buy ? (
+    <span className={ui.down}>ALL SELLS</span>
+  ) : (
+    <span title={`${flowBuyPct}% buying, ${100 - flowBuyPct}% selling`}>
+      <span className={ui.up}>{flowBuyPct}%</span> · <span className={ui.down}>{100 - flowBuyPct}%</span>
+    </span>
+  );
   const axisEnds =
     mode === "current_tick"
       ? [axis ? tf.clock(axis.start, { label: false }) : "", executeAt ? `BATCH ${tf.clock(executeAt, { label: false })}` : "BATCH"]
@@ -313,7 +323,7 @@ function Queue() {
                 <div className={styles.flowKey}>
                   <p>
                     <span className={ui.up}>▲ BUY {flowTotals.buy.toLocaleString("en-US")} sh</span>
-                    <span>{flowSplitText}</span>
+                    {flowSplit}
                     <span className={ui.down}>SELL {flowTotals.sell.toLocaleString("en-US")} sh ▼</span>
                   </p>
                   <div className={ui.pressure}>

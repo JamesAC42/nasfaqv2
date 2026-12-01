@@ -388,15 +388,26 @@
 .flowKey {
   padding: 0.35rem 0.75rem 0;
 
+  // Buys left, sells right, the split between: only the split gives way when the box is narrow.
   p {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.15rem 0.6rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0.6rem;
     margin: 0;
     @include num;
     font-size: 0.656rem;
     color: var(--mid);
+
+    > span {
+      white-space: nowrap;
+    }
+
+    > span:nth-child(2) {
+      overflow: hidden;
+      text-align: center;
+      text-overflow: ellipsis;
+    }
   }
 
   > div {
