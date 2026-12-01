@@ -4,24 +4,30 @@ import { memo } from "react";
 import type { CandlePoint, MarketLiveOrderFlowPoint } from "@/app/lib/types";
 import styles from "@/app/components/market/mini-charts.module.scss";
 
-/** Buy bars up, sell bars down, from a live-order flow series. `cursor` (0-1) marks "now". */
-export const FlowBars = memo(function FlowBars({ points, cursor }: { points: MarketLiveOrderFlowPoint[]; cursor?: number | null }) {
+/**
+ * Buy bars up, sell bars down, from a live-order flow series, one bar per point; or, with `slots`, one
+ * per slot of a fixed time axis (flow-slots.mjs), empty slots included. `cursor` (0-1) marks "now".
+ */
+export const FlowBars = memo(function FlowBars({ points, slots, cursor }: { points?: MarketLiveOrderFlowPoint[]; slots?: Array<{ buy: number; sell: number }>; cursor?: number | null }) {
   const W = 400;
   const H = 180;
   const mid = H / 2;
-  const n = Math.max(points.length, 1);
-  const max = Math.max(1, ...points.map((point) => Math.max(point.buy_quantity, point.sell_quantity)));
+  const bars = slots ?? (points ?? []).map((point) => ({ buy: point.buy_quantity, sell: point.sell_quantity }));
+  const n = Math.max(bars.length, 1);
+  const max = Math.max(1, ...bars.map((bar) => Math.max(bar.buy, bar.sell)));
   const bw = W / n;
+  // A small side still shows as a sliver next to a big one.
+  const height = (quantity: number) => (quantity > 0 ? Math.max(1.5, (quantity / max) * (mid - 6)) : 0);
   return (
     <svg className={styles.chart} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
       <line x1="0" x2={W} y1={mid} y2={mid} className={styles.axis} />
-      {points.map((point, index) => {
-        const hb = (point.buy_quantity / max) * (mid - 6);
-        const hs = (point.sell_quantity / max) * (mid - 6);
+      {bars.map((bar, index) => {
+        const hb = height(bar.buy);
+        const hs = height(bar.sell);
         const x = index * bw + bw * 0.12;
         const w = Math.max(1, bw * 0.76);
         return (
-          <g key={point.bucket || index}>
+          <g key={index}>
             {hb > 0 ? <rect x={x} y={mid - hb} width={w} height={hb} className={styles.buy} /> : null}
             {hs > 0 ? <rect x={x} y={mid + 1} width={w} height={hs} className={styles.sell} /> : null}
           </g>

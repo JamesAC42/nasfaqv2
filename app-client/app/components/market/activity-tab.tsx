@@ -8,6 +8,7 @@ import { Oshimark } from "@/app/components/common/oshimark";
 import { compactMoney, DivBar, num, RankRow, Seg, toneClass, useAssetMap } from "@/app/components/market/bits";
 import { FlowBars, MiniCandles } from "@/app/components/market/mini-charts";
 import { apiFetch } from "@/app/lib/api";
+import { axisCursor, flowAxis, slotFlow } from "@/app/lib/flow-slots.mjs";
 import { formatCountdown, getMarketClock, MARKET_TIME_ZONE, TICKS } from "@/app/lib/market-clock";
 import { useTimeFormat } from "@/app/lib/use-display-time";
 import { normalizeCandles, normalizeLeaderboardResponse } from "@/app/lib/normalizers";
@@ -173,8 +174,35 @@ function Queue() {
     ? { buyQty: pick?.pending_buy_quantity ?? 0, sellQty: pick?.pending_sell_quantity ?? 0, n: pick?.pending_count ?? 0 }
     : { buyQty: total.buyQty, sellQty: total.sellQty, n: total.n };
   const asset = selected ? bySymbol.get(selected) : null;
-  // An empty queue has no pending flow, whatever the last fetch said (a batch just took it).
-  const points = mode === "current_tick" && !stats.n ? [] : (flow?.[mode] ?? []);
+  // An empty queue has no pending flow, whatever the last fetch said (a batch just took it). Right
+  // after picking another stock, the last fetch is still the old one's: nothing until the new one lands.
+  const flowIsPick = (flow?.symbol?.toUpperCase() ?? null) === (selected?.toUpperCase() ?? null);
+  const points = (mode === "current_tick" && !stats.n) || !flowIsPick ? [] : (flow?.[mode] ?? []);
+  // Every window on its own time axis, so a lone minute of orders is one slim bar where it happened.
+  const axis = now === null ? null : flowAxis(mode, { now, executeAt: executeAt?.getTime() ?? null });
+  const slots = axis ? slotFlow(points, axis) : [];
+  // The batch's totals are the queue's (the stats above); another window's are its bars.
+  const flowTotals =
+    mode === "current_tick"
+      ? { buy: stats.buyQty, sell: stats.sellQty }
+      : slots.reduce((sum, slot) => ({ buy: sum.buy + slot.buy, sell: sum.sell + slot.sell }), { buy: 0, sell: 0 });
+  const flowSum = flowTotals.buy + flowTotals.sell;
+  const flowBuyPct = flowSum ? Math.round((flowTotals.buy / flowSum) * 100) : 0;
+  const flowSplit = !flowTotals.sell ? (
+    <span className={ui.up}>ALL BUYS</span>
+  ) : !flowTotals.buy ? (
+    <span className={ui.down}>ALL SELLS</span>
+  ) : (
+    <span title={`${flowBuyPct}% buying, ${100 - flowBuyPct}% selling`}>
+      <span className={ui.up}>{flowBuyPct}%</span> · <span className={ui.down}>{100 - flowBuyPct}%</span>
+    </span>
+  );
+  const axisEnds =
+    mode === "current_tick"
+      ? [axis ? tf.clock(axis.start, { label: false }) : "", executeAt ? `BATCH ${tf.clock(executeAt, { label: false })}` : "BATCH"]
+      : mode === "per_minute"
+        ? ["1H AGO", "NOW"]
+        : ["24H AGO", "NEXT BATCH"];
 
   return (
     <section className={styles.queue} aria-label="Order queue">
@@ -234,11 +262,23 @@ function Queue() {
         <div className={styles.panel}>
           <div className={styles.ph}>
             <div className={styles.id}>
-              {asset ? <Oshimark icon={asset.icon} symbol={asset.symbol} size={30} /> : <span className={styles.pie} style={{ "--p": `${buyPct}%` } as React.CSSProperties} />}
-              <div>
-                <b>{asset ? asset.display_name : "All market"}</b>
-                <small>{asset ? asset.symbol : "every listed stock"}</small>
-              </div>
+              {asset ? (
+                <Link href={`/stocks/${encodeURIComponent(asset.symbol)}`} className={styles.idLink}>
+                  <Oshimark icon={asset.icon} symbol={asset.symbol} size={30} />
+                  <div>
+                    <b>{asset.display_name}</b>
+                    <small>{asset.symbol}</small>
+                  </div>
+                </Link>
+              ) : (
+                <>
+                  <span className={styles.pie} style={{ "--p": `${buyPct}%` } as React.CSSProperties} />
+                  <div>
+                    <b>All market</b>
+                    <small>every listed stock</small>
+                  </div>
+                </>
+              )}
               {asset ? (
                 <Link href={`/stocks/${encodeURIComponent(asset.symbol)}`} className={styles.px}>
                   {num(asset.current_mid_price)} <span className={ui[toneClass(asset.move_24h_pct)]}>{signedPct(asset.move_24h_pct)}</span>
@@ -279,8 +319,30 @@ function Queue() {
               <div className={styles.cl}>
                 {mode === "current_tick" ? "PENDING FLOW · THIS BATCH" : mode === "per_minute" ? "ORDER FLOW · PER MINUTE, LAST HOUR" : "EXECUTED FLOW · 10-MIN CYCLES, 24H"}
               </div>
+              {flowSum ? (
+                <div className={styles.flowKey}>
+                  <p>
+                    <span className={ui.up}>▲ BUY {flowTotals.buy.toLocaleString("en-US")} sh</span>
+                    {flowSplit}
+                    <span className={ui.down}>SELL {flowTotals.sell.toLocaleString("en-US")} sh ▼</span>
+                  </p>
+                  <div className={ui.pressure}>
+                    <i style={{ width: `${((flowTotals.buy / flowSum) * 100).toFixed(1)}%` }} />
+                  </div>
+                </div>
+              ) : null}
               <div className={styles.chartArea}>
-                {points.length ? <FlowBars points={points} cursor={mode === "current_tick" ? null : null} /> : <div className={styles.chartEmpty}>No orders in this window.</div>}
+                {points.length && axis ? (
+                  <div className={styles.flowPlot}>
+                    <FlowBars slots={slots} cursor={mode === "current_tick" && now !== null ? axisCursor(axis, now) : null} />
+                    <div className={styles.flowAxis} suppressHydrationWarning>
+                      <span>{axisEnds[0]}</span>
+                      <span>{axisEnds[1]}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.chartEmpty}>{mode === "current_tick" ? "No orders in this batch yet." : "No orders in this window."}</div>
+                )}
               </div>
             </div>
             <div className={styles.chartBox}>
