@@ -263,6 +263,22 @@
   }
 }
 
+// A picked stock's mark, name and ticker go to its page, like the price beside them.
+.idLink {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+
+  &:hover b,
+  &:hover small,
+  &:focus-visible b {
+    color: var(--blue);
+  }
+}
+
 .pie {
   width: 30px;
   height: 30px;
@@ -365,6 +381,49 @@
   place-items: center;
   height: 100%;
   font-size: 0.78rem;
+  color: var(--dim);
+}
+
+// Flow chart: buy and sell totals with their split, then bars on the window's time axis.
+.flowKey {
+  padding: 0.35rem 0.75rem 0;
+
+  p {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.15rem 0.6rem;
+    margin: 0;
+    @include num;
+    font-size: 0.656rem;
+    color: var(--mid);
+  }
+
+  > div {
+    height: 5px;
+    margin: 0.3rem 0 0;
+  }
+}
+
+.flowPlot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  > svg {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+}
+
+.flowAxis {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.2rem;
+  @include num;
+  font-size: 0.6rem;
   color: var(--dim);
 }
 

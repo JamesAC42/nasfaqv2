@@ -12,6 +12,7 @@ import { BuybackBadge } from "@/app/components/common/buyback-badge";
 import { BuybacksNow } from "@/app/components/market/buybacks-now";
 import { SiteShell } from "@/app/components/layout/site-shell";
 import { MARKET_TIME_ZONE } from "@/app/lib/market-clock";
+import { pickSupplyWatch, supplyRowOf } from "@/app/lib/supply-watch.mjs";
 import { talentAccent } from "@/app/lib/talent-color";
 import { money, signedPct, timeAgo, toneOf } from "@/app/lib/time";
 import type { EvaluationRow, MarketAsset, MyDividendWeek, NewsItem, ReportRow, WeeklyEvaluation, WireItem } from "@/app/lib/types";
@@ -551,15 +552,21 @@ function SettlementReport({ assets }: { assets: MarketAsset[] }) {
       }));
   }, [report]);
 
-  // Supply: buybacks first, then sold out, then the least left for sale.
+  // Supply, live: the talents still for sale that are closest to selling out, then sold out (and
+  // buybacks) only for the slots those leave. The settlement's own list stands in until the market loads.
   const supplyLines = useMemo<ReportLine[]>(() => {
-    return (report?.supply_watch ?? []).slice(0, 5).map((row) => ({
+    const rows = assets.length
+      ? assets.map(supplyRowOf)
+      : (report?.supply_watch ?? []).map((row) =>
+          supplyRowOf({ symbol: row.symbol, circulating_supply: row.held, max_supply: row.max_supply, shares_for_sale: row.shares_for_sale, trading_state: row.trading_state }),
+        );
+    return pickSupplyWatch(rows).map((row) => ({
       symbol: row.symbol,
-      left: `${Math.round(row.held).toLocaleString("en-US")} of ${Math.round(row.max_supply).toLocaleString("en-US")} held`,
-      right: row.trading_state === "buyback" ? "BUYBACK" : row.shares_for_sale <= 0 ? "SOLD OUT" : `${Math.floor(row.shares_for_sale).toLocaleString("en-US")} left`,
-      tone: row.trading_state === "buyback" || row.shares_for_sale <= 0 ? ("down" as const) : ("flat" as const),
+      left: `${Math.round(row.held).toLocaleString("en-US")} of ${Math.round(row.max).toLocaleString("en-US")} held`,
+      right: row.state === "buyback" ? "BUYBACK" : row.state === "soldOut" ? "SOLD OUT" : `${Math.floor(row.forSale).toLocaleString("en-US")} left`,
+      tone: row.state === "open" ? ("flat" as const) : ("down" as const),
     }));
-  }, [report]);
+  }, [assets, report]);
   const revealed = report?.revealed_targets ?? null;
   const revealedDay = revealed?.market_date ? revealed.market_date.slice(5, 10).replace("-", "/") : null;
   const secretNote = report?.targets_revealed === false ? " Today's stay secret until Overnight lands: read the channels and guess." : "";
