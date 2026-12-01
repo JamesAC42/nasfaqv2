@@ -1823,12 +1823,21 @@
   }
 }
 
+// The ticket and your position stay in view while the sections scroll. Taller than the window,
+// they scroll on their own, so their bottom is reachable without reaching the end of the sections.
 .sideSticky {
   position: sticky;
   top: calc(var(--sticky-top) + 2.6rem);
+  max-height: calc(100vh - var(--sticky-top) - 2.6rem);
+  max-height: calc(100dvh - var(--sticky-top) - 2.6rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-2) transparent;
 
   @include tablet-down {
     position: static;
+    max-height: none;
+    overflow: visible;
   }
 }
 
