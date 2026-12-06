@@ -251,3 +251,78 @@ func TestThumbnailCastRules(t *testing.T) {
 		t.Fatalf("cast rules with a talent = %q", rules)
 	}
 }
+
+// A roundup OP with a blank subject, laid out as 4chan serves it.
+const blankSubjectRoundupCom = "Welcome to /news/, your only source for events in the chuuba world.<br><br>" +
+	"HoloPro<br>" +
+	"<span class=\"quote\">&gt;First hololive item</span><br>" +
+	"<span class=\"quote\">&gt;Second hololive item</span><br><br>" +
+	"Nijisanji<br>" +
+	"<span class=\"quote\">&gt;Other agency item</span>"
+
+func TestPickNewsThread(t *testing.T) {
+	blankSubjectRoundup := catalogThread{No: 116507601, Com: blankSubjectRoundupCom}
+	tests := []struct {
+		name   string
+		pages  []catalogPage
+		wantID int64
+		wantBy string
+	}{
+		{
+			name: "subject names /news/",
+			pages: []catalogPage{{Page: 1, Threads: []catalogThread{
+				{No: 1, Sub: "Hololive general", Com: "talk here"},
+				{No: 2, Sub: "/news/ - chuuba news", Com: "HoloPro<br>&gt;item"},
+			}}},
+			wantID: 2,
+			wantBy: "subject",
+		},
+		{
+			name: "blank subject, opening line names /news/",
+			pages: []catalogPage{
+				{Page: 1, Threads: []catalogThread{{No: 1, Sub: "Hololive general", Com: "talk here"}}},
+				{Page: 7, Threads: []catalogThread{blankSubjectRoundup}},
+			},
+			wantID: 116507601,
+			wantBy: "opening_line",
+		},
+		{
+			name: "a subject match wins over an opening-line match listed first",
+			pages: []catalogPage{
+				{Page: 1, Threads: []catalogThread{blankSubjectRoundup}},
+				{Page: 2, Threads: []catalogThread{{No: 3, Sub: "/news/", Com: "HoloPro<br>&gt;item"}}},
+			},
+			wantID: 3,
+			wantBy: "subject",
+		},
+		{
+			name: "/news/ only further down the opening post",
+			pages: []catalogPage{{Page: 1, Threads: []catalogThread{
+				{No: 4, Com: "Indie general<br>see /news/ for the weekly roundup"},
+			}}},
+		},
+		{
+			name:  "no roundup thread",
+			pages: []catalogPage{{Page: 1, Threads: []catalogThread{{No: 5, Sub: "Hololive general"}}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := pickNewsThread(tt.pages)
+			if got.ThreadID != tt.wantID || got.MatchedBy != tt.wantBy {
+				t.Fatalf("pickNewsThread = id %d by %q, want id %d by %q", got.ThreadID, got.MatchedBy, tt.wantID, tt.wantBy)
+			}
+		})
+	}
+}
+
+func TestExtractHeadlinesFromBlankSubjectRoundup(t *testing.T) {
+	extraction, err := extractHeadlines([]post{{No: 116507601, Com: blankSubjectRoundupCom}}, 50)
+	if err != nil {
+		t.Fatalf("extractHeadlines returned error: %v", err)
+	}
+	want := []string{"First hololive item", "Second hololive item"}
+	if extraction.PostID != 116507601 || !reflect.DeepEqual(extraction.Headlines, want) {
+		t.Fatalf("extraction = post %d headlines %#v, want post 116507601 headlines %#v", extraction.PostID, extraction.Headlines, want)
+	}
+}
