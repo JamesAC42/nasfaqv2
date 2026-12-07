@@ -562,19 +562,10 @@ func findNewsThread(ctx context.Context, client *http.Client, rdb *redis.Client,
 		return 0, err
 	}
 
-	var threadID int64
-	for _, page := range pages {
-		for _, thread := range page.Threads {
-			subject := strings.ToLower(html.UnescapeString(strings.TrimSpace(thread.Sub)))
-			if strings.Contains(subject, "/news/") {
-				log.Printf("holonews: matched /news/ thread id=%d subject=%q page=%d", thread.No, thread.Sub, page.Page)
-				threadID = thread.No
-				break
-			}
-		}
-		if threadID != 0 {
-			break
-		}
+	match := pickNewsThread(pages)
+	threadID := match.ThreadID
+	if threadID != 0 {
+		log.Printf("holonews: matched /news/ thread id=%d by=%s subject=%q page=%d", match.ThreadID, match.MatchedBy, match.Subject, match.Page)
 	}
 
 	currentStr, _ := rdb.Get(ctx, redisThreadKey).Result()
@@ -592,6 +583,48 @@ func findNewsThread(ctx context.Context, client *http.Client, rdb *redis.Client,
 		_ = rdb.Del(ctx, redisThreadKey).Err()
 	}
 	return 0, nil
+}
+
+const newsThreadMarker = "/news/"
+
+type newsThreadMatch struct {
+	ThreadID  int64
+	Page      int
+	Subject   string
+	MatchedBy string
+}
+
+// pickNewsThread finds the /news/ roundup thread in the catalog. Most roundups put "/news/" in the
+// subject. Some leave the subject blank and open with "Welcome to /news/, ...", so when no subject
+// matches, a thread whose opening post starts with a line naming /news/ counts too. Only that first
+// line is checked, so a thread that merely links /news/ further down isn't taken for the roundup.
+func pickNewsThread(pages []catalogPage) newsThreadMatch {
+	for _, page := range pages {
+		for _, thread := range page.Threads {
+			subject := strings.ToLower(html.UnescapeString(strings.TrimSpace(thread.Sub)))
+			if strings.Contains(subject, newsThreadMarker) {
+				return newsThreadMatch{ThreadID: thread.No, Page: page.Page, Subject: thread.Sub, MatchedBy: "subject"}
+			}
+		}
+	}
+	for _, page := range pages {
+		for _, thread := range page.Threads {
+			if strings.Contains(strings.ToLower(firstTextLine(thread.Com)), newsThreadMarker) {
+				return newsThreadMatch{ThreadID: thread.No, Page: page.Page, Subject: thread.Sub, MatchedBy: "opening_line"}
+			}
+		}
+	}
+	return newsThreadMatch{}
+}
+
+// firstTextLine returns the first non-empty line of a post's text.
+func firstTextLine(com string) string {
+	for _, line := range splitLines(normalizePostText(com)) {
+		if line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 func fetchCatalog(ctx context.Context, client *http.Client, board string) ([]catalogPage, error) {
