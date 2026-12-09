@@ -215,7 +215,7 @@ function start() {
         return { trades: kept, nextCursor: tradeCursor(kept[kept.length - 1]), batchTotals, liveOrders, landedAt: Date.now() };
       });
       refreshLiveOrders();
-      // The activity windows (trades in 5m, the hour's flow) only come from the server. Once per
+      // The activity windows (the last batch's trades, the hour's flow) only come from the server. Once per
       // batch, jittered: the hub is cached, and every open tab hears the landing at the same moment.
       if (landingHubTimer === null) {
         landingHubTimer = window.setTimeout(() => {

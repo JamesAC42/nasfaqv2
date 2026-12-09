@@ -947,6 +947,7 @@ function normalizeMarketActivity(value: Record<string, unknown> | null): MarketA
   const windows = (value?.windows || null) as Record<string, unknown> | null;
   return {
     windows: {
+      batch: normalizeMarketActivityWindow((windows?.batch as Record<string, unknown> | null) || null),
       "5m": normalizeMarketActivityWindow((windows?.["5m"] as Record<string, unknown> | null) || null),
       "1h": normalizeMarketActivityWindow((windows?.["1h"] as Record<string, unknown> | null) || null),
       "24h": normalizeMarketActivityWindow((windows?.["24h"] as Record<string, unknown> | null) || null),

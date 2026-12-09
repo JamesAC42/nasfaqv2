@@ -896,11 +896,16 @@ async function getMarketActivityStats(pool) {
     pool.query(
       `
       WITH windows AS (
-        SELECT '5m'::text AS key, interval '5 minutes' AS lookback
+        -- Live orders fill in one batch at each 10-minute mark, so "batch" is the current
+        -- 10-minute slot: the batch that just landed, until the next one does. A rolling 5 minutes
+        -- read 0 for half of every cycle. "5m" stays for pages loaded before this change.
+        SELECT 'batch'::text AS key, time_bucket(interval '10 minutes', now()) AS since
         UNION ALL
-        SELECT '1h'::text AS key, interval '1 hour' AS lookback
+        SELECT '5m'::text AS key, now() - interval '5 minutes' AS since
         UNION ALL
-        SELECT '24h'::text AS key, interval '24 hours' AS lookback
+        SELECT '1h'::text AS key, now() - interval '1 hour' AS since
+        UNION ALL
+        SELECT '24h'::text AS key, now() - interval '24 hours' AS since
       )
       SELECT
         w.key,
@@ -912,7 +917,7 @@ async function getMarketActivityStats(pool) {
         MAX(tf.ts) AS latest_trade_at
       FROM windows w
       LEFT JOIN market.trade_fills tf
-        ON tf.ts >= now() - w.lookback
+        ON tf.ts >= w.since
       GROUP BY w.key
       ORDER BY w.key ASC
     `
@@ -944,6 +949,14 @@ async function getMarketActivityStats(pool) {
   ]);
 
   const windows = {
+    batch: {
+      trade_count: 0,
+      trader_count: 0,
+      asset_count: 0,
+      volume_shares: 0,
+      volume_cash: 0,
+      latest_trade_at: null,
+    },
     "5m": {
       trade_count: 0,
       trader_count: 0,
