@@ -20,12 +20,13 @@ data:
   MARKET_DATA_TIMEZONE: "America/New_York"
   MARKET_SETTLEMENT_TIMEZONE: "America/New_York"
   # Weekly evaluation max-shares range (by subscriber rank; an IPO talent starts on the same curve).
-  # Cut to a fifth on 2026-11-08 so stocks can really sell out: about $5.9M of shares at current
-  # prices (was $29M), when players held under 2% of the old max. One well-funded account can now
-  # buy out the smallest stocks. Applies at the next Saturday evaluation after the pods restart.
-  # Raising later is free; lowering below what players hold starts buybacks.
-  MARKET_MAX_SHARES_MIN: "2000"
-  MARKET_MAX_SHARES_MAX: "10000"
+  # Cut to a fifth on 2026-11-08 (2000 / 10000) so stocks can really sell out. Raised by a quarter on
+  # 2026-12-09, when 13 of 77 stocks were sold out: every stock's max goes up 25%, about $7.7M of
+  # shares at current prices (was $6.1M). Applies at the next Saturday evaluation after the pods
+  # restart; an IPO after the restart starts on the new range at once. Raising later is free;
+  # lowering below what players hold starts buybacks.
+  MARKET_MAX_SHARES_MIN: "2500"
+  MARKET_MAX_SHARES_MAX: "12500"
   # Direct trades with Cash need accounts this old (code default 72 h), so a fresh alt can't hand
   # its starting money to a main account.
   EXCHANGE_MIN_ACCOUNT_AGE_HOURS: "168"
