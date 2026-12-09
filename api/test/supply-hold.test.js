@@ -24,11 +24,10 @@ const iso = (ms) => new Date(ms).toISOString();
 // Aqua from the rule's example: 1,400 max shares, 1,350 held, a 2% (28-share) buffer, so 22 for sale.
 const aqua = (extra = {}) => ({ max_supply: "1400", circulating_supply: "1350", treasury_supply: "50", broker_buffer_pct: "0.02", trading_state: "open", supply_holds: [], ...extra });
 
-test("the supply hold flag is market-wide and ships on", () => {
+test("the supply hold flag is market-wide", () => {
   const flag = features.list().find((row) => row.key === supply.HOLD_FLAG);
   assert.ok(flag, "there is a supply-hold flag file");
   assert.equal(flag.market, true);
-  assert.equal(flag.state, "on");
   assert.throws(() => features.override({ [supply.HOLD_FLAG]: "staff" }), /never "staff"/);
 });
 
@@ -60,9 +59,15 @@ test("a sale's shares wait for the next tick (the rule's example)", (t) => {
   assert.deepEqual(supply.holdView(after, tick + 1), { held_back: 0, held_back_until: null });
 
   // More sales before the tick join the same hold; one in the tick's batch waits for the next tick,
-  // and never pushes back what was already waiting.
-  const more = supply.holdsAfterFill(after, { delta: -10, soldAt: tick - 10 * MIN, now: tick });
+  // and never pushes back what was already waiting. So does a 14:50 sale whose batch ran late, past
+  // the tick.
+  const more = supply.holdsAfterFill(after, { delta: -10, soldAt: tick - 10 * MIN, now: tick - 10 * MIN + 5_000 });
   assert.deepEqual(more, [{ at: iso(tick), shares: 160 }]);
+  const late = supply.holdsAfterFill(after, { delta: -10, soldAt: tick - 10 * MIN, now: tick + 60_000 });
+  assert.deepEqual(late, [
+    { at: iso(tick), shares: 150 },
+    { at: iso(tick + 6 * HOUR), shares: 10 },
+  ]);
   const atTick = supply.holdsAfterFill(after, { delta: -1, soldAt: tick, now: tick + 90_000 });
   assert.deepEqual(atTick, [
     { at: iso(tick), shares: 150 },

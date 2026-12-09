@@ -101,9 +101,11 @@ function treasuryFor(asset, held) {
 
 /**
  * The stock's holds after a fill that moves `delta` shares to players (− for a sale) in the batch at
- * `soldAt`, as the supply_holds column stores them. A sale holds what it added to the broker's shares
- * until the next tick after its batch; holds a full tick window past `now` are dropped. Both fill paths
- * (executeOrder, planLiveOrderChunk) call this with the same numbers, so they write the same list.
+ * `soldAt`, filling at `now`, as the supply_holds column stores them. A sale holds what it added to the
+ * broker's shares until the next tick after its batch, or after the fill if that came later (a batch
+ * that ran late, past a tick, still holds until the next one); holds a full tick window past `now` are
+ * dropped. Both fill paths (executeOrder, planLiveOrderChunk) call this with the same numbers, so they
+ * write the same list.
  */
 function holdsAfterFill(asset, { delta, soldAt, now = new Date() }) {
   const keepFrom = timeOf(now) - HOLD_KEEP_MS;
@@ -112,7 +114,7 @@ function holdsAfterFill(asset, { delta, soldAt, now = new Date() }) {
     const held = toNumber(asset.circulating_supply, 0);
     const added = Math.round((treasuryFor(asset, held + delta) - treasuryFor(asset, held)) * 1e6) / 1e6;
     if (added > 0) {
-      const at = nextTickAfter(soldAt).getTime();
+      const at = nextTickAfter(Math.max(timeOf(soldAt), timeOf(now))).getTime();
       const same = list.find((hold) => hold.at === at);
       if (same) same.shares = Math.round((same.shares + added) * 1e6) / 1e6;
       else list.push({ at, shares: added });

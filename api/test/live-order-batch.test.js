@@ -4,6 +4,8 @@ const { Pool } = require("pg");
 
 // No share limit in these markets: the orders are what's being tested, not the allowance.
 process.env.MARKET_LIVE_ORDER_SHARE_LIMIT_PER_INTERVAL = "100000000";
+// Sold shares wait for the next tick (marketSupply.js), so both engines must hold the same ones.
+require("../src/features").override({ "supply-hold": "on" });
 
 const { applySchema } = require("../src/migrations");
 const trading = require("../src/services/trading");

@@ -15,6 +15,7 @@ import {
   normalizeTreasury,
 } from "@/app/lib/normalizers";
 import { getMarketClock } from "@/app/lib/market-clock";
+import { releaseHeldBack } from "@/app/lib/supply-hold";
 import { getMarketWsUrl } from "@/app/lib/ws";
 import { useAuthStore } from "@/app/stores/auth-store";
 import { useProfileStore } from "@/app/stores/profile-store";
@@ -510,8 +511,11 @@ export const useMarketStore = create<MarketState>((set, get) => ({
             (Array.isArray(payload.adjustments) ? (payload.adjustments as Array<Record<string, unknown>>) : []).map((item) => [String(item.symbol || "").toUpperCase(), item])
           );
 
+          // Shares sold before this tick are on sale again (the supply hold): every stock, ticked or not.
+          const tickNow = Date.now();
           set((state) => ({
-            assets: state.assets.map((asset) => {
+            assets: state.assets.map((stored) => {
+              const asset = releaseHeldBack(stored, tickNow);
               const quote = quotes.find((item) => String(item.symbol || "").toUpperCase() === asset.symbol.toUpperCase());
               const patched = quote ? patchAssetFromQuote(asset, quote) : asset;
               const tick = landed.get(asset.symbol.toUpperCase());

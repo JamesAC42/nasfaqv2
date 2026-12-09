@@ -108,7 +108,7 @@ export function getTradeFailureNotice(errorCode: string, side: TradeSide, symbol
     case "sold_out":
       return {
         title: "Sold out",
-        message: `Every ${symbol} share for sale is taken. Buys open again when someone sells, or when the weekly evaluation raises the max shares.`,
+        message: `Every ${symbol} share for sale is taken. Buys open again when shares come back on sale, or when the weekly evaluation raises the max shares.`,
       };
     case "buyback_frozen":
       return {
