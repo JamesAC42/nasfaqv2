@@ -49,6 +49,9 @@ const THREAD_DEFINITIONS = {
     cacheKey: "nasfaq_4chan:vt:news_thread:payload",
     notFoundError: "news_thread_not_found",
     matcher: (thread) => normalizeSearchableText(thread.sub).includes("/news/"),
+    // Some bakers leave the subject blank and open the post with "Welcome to /news/".
+    // Only the first line counts, so a thread that just mentions /news/ further down isn't picked.
+    fallbackMatcher: (thread) => firstTextLine(thread.com).toLowerCase().includes("/news/"),
   },
 };
 
@@ -93,6 +96,10 @@ function toPlainText(html) {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function firstTextLine(html) {
+  return toPlainText(String(html || "")).split("\n").map((line) => line.trim()).find(Boolean) || "";
 }
 
 function buildImageUrls(board, post) {
@@ -233,13 +240,17 @@ async function ensureOpImageOnCdn(post) {
 }
 
 function findThread(catalog, definition) {
-  for (const page of Array.isArray(catalog) ? catalog : []) {
-    for (const thread of Array.isArray(page?.threads) ? page.threads : []) {
-      if (!definition.matcher(thread)) continue;
-      return {
-        threadId: Number(thread.no) || 0,
-        subject: decodeHtmlEntities(String(thread.sub || "")).trim() || null,
-      };
+  // A subject match anywhere in the catalog beats a fallback match.
+  const matchers = [definition.matcher, definition.fallbackMatcher].filter(Boolean);
+  for (const matcher of matchers) {
+    for (const page of Array.isArray(catalog) ? catalog : []) {
+      for (const thread of Array.isArray(page?.threads) ? page.threads : []) {
+        if (!matcher(thread)) continue;
+        return {
+          threadId: Number(thread.no) || 0,
+          subject: decodeHtmlEntities(String(thread.sub || "")).trim() || null,
+        };
+      }
     }
   }
 
@@ -324,3 +335,5 @@ for (const definition of Object.values(THREAD_DEFINITIONS)) {
 }
 
 module.exports = router;
+module.exports.findThread = findThread;
+module.exports.THREAD_DEFINITIONS = THREAD_DEFINITIONS;
