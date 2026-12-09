@@ -227,6 +227,13 @@
     border-color: var(--blue);
     color: var(--blue);
   }
+
+  // Shares sold since the last tick, back on sale at the next one (the supply hold).
+  &[data-state="held"] {
+    border-color: var(--warn);
+    color: var(--warn);
+    border-style: dashed;
+  }
 }
 
 .livePill,
@@ -1534,6 +1541,15 @@
     background: repeating-linear-gradient(135deg, var(--rule-2) 0 3px, transparent 3px 6px);
   }
 
+  // Shares sold since the last tick: the broker's again, on sale at the next tick (the supply hold).
+  b {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, var(--warn) 0 2px, transparent 2px 4px);
+    box-shadow: inset 0 0 0 1px var(--warn);
+  }
+
   &[data-state="soldout"] i {
     background: var(--down);
   }
@@ -1541,6 +1557,12 @@
   &[data-state="buyback"] i {
     background: var(--blue);
   }
+}
+
+// "+150 at 15:00 ET": held-back shares, in the bar's color for them.
+.heldBack {
+  color: var(--warn);
+  font-weight: 600;
 }
 
 // ── Board ────────────────────────────────────────────────────────────────

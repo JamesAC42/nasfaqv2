@@ -596,7 +596,10 @@ async function settleMarketDay(pool, { marketDate, sourceMarketDate = null, forc
   }
 }
 
-/** Stocks worth watching for supply: buybacks, sold out, and the ones with the least left for sale. */
+/**
+ * Stocks worth watching for supply: buybacks, sold out, and the ones with the least left for sale.
+ * Shares sold since the last tick count as for sale here (no supply_holds read): a day's report.
+ */
 async function listSupplyWatch(client) {
   const { rows } = await client.query(`
     SELECT a.symbol, a.display_name, a.max_supply, a.circulating_supply, a.treasury_supply, a.broker_buffer_pct, a.trading_state

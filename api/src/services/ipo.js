@@ -1404,6 +1404,7 @@ async function revertListing(pool, eventId, { apply = false, redis = null } = {}
       SET status = 'prelaunch',
           circulating_supply = 0,
           treasury_supply = max_supply,
+          supply_holds = '[]'::jsonb,
           current_mid_price = NULL,
           current_bid_price = NULL,
           current_ask_price = NULL,

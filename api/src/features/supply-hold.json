@@ -1,0 +1,5 @@
+{
+  "state": "on",
+  "market": true,
+  "description": "The supply hold (services/marketSupply.js): shares a player sells pay out as usual but aren't for sale again until the next tick, so selling and buying straight back on another account doesn't move shares between them. Stock pages and the trade ticket show how many come back and when. Market-wide, so off or on, never staff; off puts every held share back on sale at once."
+}

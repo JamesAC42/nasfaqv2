@@ -15,8 +15,8 @@ const reference = require("./fixtures/live-order-batch-reference");
 // The batched settlement against the row-at-a-time batch it replaced (fixtures/live-order-batch-reference.js,
 // which fills through the live trading.executeOrder). One market full of edge cases is built once and
 // cloned; each clone runs one engine with the clock pinned, since a fill's price decays with the clock.
-// Orders, fills, the ledger, wallets, holdings, stocks, the day's stats, buybacks, achievements and the
-// events must come out identical, digit for digit. Then what's new: chunks that can't run, the fallback,
+// Orders, fills, the ledger, wallets, holdings, stocks (sold shares held for the next tick included), the
+// day's stats, buybacks, achievements and the events must come out identical, digit for digit. Then what's new: chunks that can't run, the fallback,
 // one fill time per chunk, and the one event per run.
 //
 // LIVE_BATCH_TEST_ORDERS sets the market's size (600 by default).
@@ -226,7 +226,7 @@ async function resultsOf(pool, { ledgerFrom = 0 } = {}) {
     ledger: await read(`SELECT user_id, asset_id, entry_type, quantity_delta::text, cash_delta::text, credit_delta::text, reference_type, reference_id FROM market.ledger_entries WHERE id > ${Number(ledgerFrom)} ORDER BY user_id, id`),
     wallets: await read(`SELECT user_id, cash_balance::text, held_cash::text, credit_balance::text FROM market.portfolio_cash_balances ORDER BY user_id`),
     holdings: await read(`SELECT user_id, asset_id, quantity::text, avg_cost_basis::text FROM market.portfolio_holdings ORDER BY user_id, asset_id`),
-    stocks: await read(`SELECT id, current_mid_price::text, current_bid_price::text, current_ask_price::text, current_premium_pct::text, current_persistent_offset::text, current_transient_offset::text, offsets_updated_at, circulating_supply::text, treasury_supply::text, trading_state, status FROM market.market_assets ORDER BY id`),
+    stocks: await read(`SELECT id, current_mid_price::text, current_bid_price::text, current_ask_price::text, current_premium_pct::text, current_persistent_offset::text, current_transient_offset::text, offsets_updated_at, circulating_supply::text, treasury_supply::text, supply_holds::text, trading_state, status FROM market.market_assets ORDER BY id`),
     days: await read(`SELECT asset_id, mid_close::text, mid_high::text, mid_low::text, bid_close::text, ask_close::text, premium_close_pct::text, volume_shares::text, volume_cash::text, trade_count FROM market.asset_daily_market_state ORDER BY asset_id`),
     buybacks: await read(`SELECT asset_id, shares_bought::text, cash_paid::text FROM market.asset_buybacks ORDER BY asset_id`),
     achievements: await read(`SELECT user_id, achievement_key FROM market.user_achievements ORDER BY user_id, achievement_key`),
@@ -357,6 +357,7 @@ test("the batched live-order settlement", { skip: !databaseUrl, timeout: 600_000
     assert.ok(expected.ledger.some((row) => row.entry_type === "starter_cash_grant"), "an account opened in passing");
     assert.ok(expected.ledger.some((row) => row.entry_type === "sell_credit"), "sales earned Credit");
     assert.ok(expected.orders.some((order) => order.status === "filled" && Number(order.filled_quantity) === 0.5), "a partial fill");
+    assert.ok(expected.stocks.some((stock) => stock.supply_holds !== "[]"), "sales held for the next tick");
   });
 
   await t.test("the batched run matches it digit for digit", async (st) => {

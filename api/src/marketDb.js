@@ -442,6 +442,7 @@ async function listAssets(pool) {
       a.max_supply,
       a.trading_state,
       a.broker_buffer_pct,
+      a.supply_holds,
       CASE WHEN bb.id IS NULL THEN NULL ELSE jsonb_build_object(
         'started_at', bb.started_at, 'frozen_price', bb.frozen_price, 'target_max_supply', bb.target_max_supply, 'shares_bought', bb.shares_bought
       ) END AS active_buyback,
@@ -482,10 +483,11 @@ async function listAssets(pool) {
   return rows.map(withSupply);
 }
 
-/** Adds the public supply view (for sale, sold out, buyback offer) to an asset row. */
+/** Adds the public supply view (for sale, sold out, held back, buyback offer) to an asset row, in place of the raw holds. */
 function withSupply(row) {
   if (!row) return row;
   const { active_buyback: buyback, ...rest } = row;
+  delete rest.supply_holds;
   return { ...rest, ...supply.supplyView(row, buyback) };
 }
 
@@ -606,6 +608,7 @@ async function getAssetBySymbol(pool, symbol) {
       a.base_emission,
       a.trading_state,
       a.broker_buffer_pct,
+      a.supply_holds,
       CASE WHEN bb.id IS NULL THEN NULL ELSE jsonb_build_object(
         'started_at', bb.started_at, 'frozen_price', bb.frozen_price, 'target_max_supply', bb.target_max_supply, 'shares_bought', bb.shares_bought
       ) END AS active_buyback,

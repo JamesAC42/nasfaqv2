@@ -618,6 +618,8 @@ export function normalizeAsset(asset: Record<string, unknown>): MarketAsset {
     max_supply: toNumber(asset.max_supply),
     trading_state: asset.trading_state === "buyback" ? "buyback" : "open",
     shares_for_sale: toNumber(asset.shares_for_sale),
+    held_back: toNumber(asset.held_back) ?? 0,
+    held_back_until: typeof asset.held_back_until === "string" ? asset.held_back_until : null,
     liquidity_depth: toNumber(asset.liquidity_depth),
     broker_buffer: toNumber(asset.broker_buffer),
     sold_out: Boolean(asset.sold_out),

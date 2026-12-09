@@ -425,8 +425,12 @@ export type MarketAsset = {
   max_supply?: number | null;
   /** "open", or "buyback" while frozen for a broker buyback. */
   trading_state?: "open" | "buyback";
-  /** What buys can take right now (max − held − the broker's buffer); 0 = sold out. */
+  /** What buys can take right now (max − held − the broker's buffer − held back); 0 = sold out. */
   shares_for_sale?: number | null;
+  /** Shares players sold since the last tick, not for sale until held_back_until (the supply hold). */
+  held_back?: number | null;
+  /** The tick the held-back shares come back at (ISO), or null. */
+  held_back_until?: string | null;
   /** The shares an order is measured against for slippage: a buy of depth × 2% shares fills about 1% over the ask. */
   liquidity_depth?: number | null;
   broker_buffer?: number | null;

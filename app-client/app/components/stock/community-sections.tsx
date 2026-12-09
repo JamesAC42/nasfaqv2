@@ -9,7 +9,10 @@ import { userNeedsEmailVerification } from "@/app/components/common/verification
 import { useApi, useArticles, useBoardMood, useComments, useOshiboard, useTape, useTreasury } from "@/app/components/stock/use-stock-data";
 import { HoverSpark } from "@/app/components/common/hover-spark";
 import { apiFetch } from "@/app/lib/api";
+import { useFeature } from "@/app/lib/features";
+import { supplyNow } from "@/app/lib/supply-hold";
 import { useTimeFormat } from "@/app/lib/use-display-time";
+import { useNowEvery } from "@/app/lib/use-now";
 import { HideComment, hiddenCommentStyle } from "@/app/components/common/hide-comment";
 import { normalizeAssetCommentListResponse } from "@/app/lib/normalizers";
 import { money, signedPct, timeAgo, toneOf } from "@/app/lib/time";
@@ -42,7 +45,14 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
   const max = supply?.max_supply ?? (asset.circulating_supply ?? 0) + (asset.treasury_supply ?? 0);
   const circulating = supply?.circulating_supply ?? asset.circulating_supply ?? 0;
   const buffer = asset.broker_buffer ?? max * 0.02;
-  const forSale = asset.shares_for_sale ?? Math.max(0, max - circulating - buffer);
+  // Shares sold since the last tick wait for the next one (the supply hold); the minute clock lets
+  // them back on sale here when that tick comes.
+  const holdOn = useFeature("supply-hold");
+  const tf = useTimeFormat();
+  const live = supplyNow(asset, useNowEvery(60_000));
+  const forSale = live.forSale ?? Math.max(0, max - circulating - buffer);
+  const soldOut = live.soldOut;
+  const backAt = live.backAt !== null ? new Date(live.backAt) : null;
   const buyback = asset.trading_state === "buyback" ? asset.buyback ?? null : null;
 
   return (
@@ -101,11 +111,14 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
           </div>
           <div
             className={styles.supplyBar}
-            data-state={buyback ? "buyback" : asset.sold_out ? "soldout" : undefined}
+            data-state={buyback ? "buyback" : soldOut ? "soldout" : undefined}
             role="img"
-            aria-label={`${Math.round(circulating)} held of ${Math.round(max)} max shares, ${Math.floor(forSale)} for sale`}
+            aria-label={`${Math.round(circulating)} held of ${Math.round(max)} max shares, ${Math.floor(forSale)} for sale${live.heldBack > 0 ? `, ${Math.floor(live.heldBack)} back at the next tick` : ""}`}
           >
             <i style={{ width: `${max ? Math.min(100, (circulating / max) * 100) : 0}%` }} />
+            {live.heldBack > 0 && max ? (
+              <b style={{ left: `${Math.min(100, (circulating / max) * 100)}%`, width: `${Math.min(100, (live.heldBack / max) * 100)}%` }} />
+            ) : null}
             <s style={{ width: `${max ? Math.min(100, (buffer / max) * 100) : 0}%` }} />
           </div>
           <HeldHistory symbol={asset.symbol} />
@@ -115,9 +128,19 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
             </dt>
             <dd>{Math.round(circulating).toLocaleString("en-US")}</dd>
             <dt>
-              <Term k={asset.sold_out ? "sold-out" : "treasury"}>For sale</Term>
+              <Term k={soldOut ? "sold-out" : "treasury"}>For sale</Term>
             </dt>
-            <dd className={asset.sold_out || buyback ? styles.down : undefined}>{buyback ? "frozen" : asset.sold_out ? "sold out" : Math.floor(forSale).toLocaleString("en-US")}</dd>
+            <dd className={soldOut || buyback ? styles.down : undefined}>{buyback ? "frozen" : soldOut ? "sold out" : Math.floor(forSale).toLocaleString("en-US")}</dd>
+            {live.heldBack > 0 && backAt ? (
+              <>
+                <dt>
+                  <Term k="held-back">Back at the next tick</Term>
+                </dt>
+                <dd className={styles.heldBack}>
+                  +{Math.floor(live.heldBack).toLocaleString("en-US")} at {tf.clock(backAt)}
+                </dd>
+              </>
+            ) : null}
             <dt>
               <Term k="treasury">Broker&apos;s buffer</Term>
             </dt>
@@ -134,6 +157,17 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
               </b>{" "}
               {Math.round(buyback.shares_over).toLocaleString("en-US")} shares over the max. The broker pays {buyback.price.toFixed(2)} a share ({Math.round(buyback.multiplier * 100)}% of the frozen {buyback.frozen_price.toFixed(2)}), 10 points less each day. What&apos;s still over at the next{" "}
               <Term k="evaluation">weekly evaluation</Term> gets bought back from every holder at the base rate.
+            </p>
+          ) : live.heldBack > 0 && backAt ? (
+            <p className={styles.formula}>
+              <b className={styles.heldBack}>
+                {Math.floor(live.heldBack).toLocaleString("en-US")} {Math.floor(live.heldBack) === 1 ? "share comes" : "shares come"} back at the next <Term k="tick">tick</Term>
+              </b>{" "}
+              ({tf.clock(backAt)}). Players sold {Math.floor(live.heldBack) === 1 ? "it" : "them"} since the last tick, and nobody can buy {Math.floor(live.heldBack) === 1 ? "it" : "them"} until then. Max shares reset every Saturday at the <Term k="evaluation">weekly evaluation</Term>, from subscriber count.
+            </p>
+          ) : holdOn ? (
+            <p className={styles.formula}>
+              Buying takes shares from the broker; selling gives them back, and they go on sale again at the next <Term k="tick">tick</Term>. Max shares reset every Saturday at the <Term k="evaluation">weekly evaluation</Term>, from subscriber count.
             </p>
           ) : (
             <p className={styles.formula}>
