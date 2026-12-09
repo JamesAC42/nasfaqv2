@@ -1409,6 +1409,8 @@ export type MarketLiveOrderFlow = {
 
 export type MarketActivity = {
   windows: {
+    /** The current 10-minute slot: the batch that just landed, until the next one does. */
+    batch: MarketActivityWindow;
     "5m": MarketActivityWindow;
     "1h": MarketActivityWindow;
     "24h": MarketActivityWindow;

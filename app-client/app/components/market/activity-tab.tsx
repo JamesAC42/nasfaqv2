@@ -60,8 +60,8 @@ function Kpis({ trades }: { trades: MarketHubTrade[] }) {
   const allCash = recent.reduce((sum, trade) => sum + trade.gross_cash, 0);
   const buyPct = allCash ? (buyCash / allCash) * 100 : 50;
   const biggest = recent.reduce<MarketHubTrade | null>((best, trade) => (!best || trade.gross_cash > best.gross_cash ? trade : best), null);
-  const five = windows?.["5m"];
-  const score = five ? Math.min(100, Math.round(five.trade_count * 3.2)) : null;
+  const batch = windows?.batch;
+  const score = batch ? Math.min(100, Math.round(batch.trade_count * 3.2)) : null;
   return (
     <div className={ui.kstrip} style={{ "--cols": 5 } as React.CSSProperties}>
       <div>
@@ -70,7 +70,7 @@ function Kpis({ trades }: { trades: MarketHubTrade[] }) {
           {score ?? "—"}
           <small className={styles.of}> /100</small>
         </span>
-        <span className={ui.ks}>{five ? `${five.trade_count} trades · ${five.trader_count} traders in 5m` : "—"}</span>
+        <span className={ui.ks}>{batch ? `${batch.trade_count} trades · ${batch.trader_count} traders in the last batch` : "—"}</span>
       </div>
       <div>
         <span className={ui.label}>1 hour flow</span>
@@ -655,7 +655,7 @@ function LiveRead({ trades }: { trades: MarketHubTrade[] }) {
   const lines = [
     windows ? (
       <>
-        <b>{windows["5m"].trade_count} trades</b> printed in the last 5 minutes, tracking at <b>{Math.min(100, Math.round(windows["5m"].trade_count * 3.2))}</b> pulse intensity.
+        <b>{windows.batch.trade_count} trades</b> printed in the last batch, tracking at <b>{Math.min(100, Math.round(windows.batch.trade_count * 3.2))}</b> pulse intensity.
       </>
     ) : null,
     windows ? (

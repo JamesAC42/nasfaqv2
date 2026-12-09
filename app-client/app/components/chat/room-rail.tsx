@@ -257,7 +257,7 @@ function FloorPanel({ assets }: { assets: MarketAsset[] }) {
             <thead>
               <tr>
                 <th />
-                <th>5m</th>
+                <th>Batch</th>
                 <th>1h</th>
                 <th>24h</th>
               </tr>
@@ -265,19 +265,19 @@ function FloorPanel({ assets }: { assets: MarketAsset[] }) {
             <tbody>
               <tr>
                 <th>Trades</th>
-                <td>{windows["5m"].trade_count}</td>
+                <td>{windows.batch.trade_count}</td>
                 <td>{windows["1h"].trade_count}</td>
                 <td>{compact(windows["24h"].trade_count)}</td>
               </tr>
               <tr>
                 <th>Traders</th>
-                <td>{windows["5m"].trader_count}</td>
+                <td>{windows.batch.trader_count}</td>
                 <td>{windows["1h"].trader_count}</td>
                 <td>{compact(windows["24h"].trader_count)}</td>
               </tr>
               <tr>
                 <th>Volume</th>
-                <td>${compact(windows["5m"].volume_cash)}</td>
+                <td>${compact(windows.batch.volume_cash)}</td>
                 <td>${compact(windows["1h"].volume_cash)}</td>
                 <td>${compact(windows["24h"].volume_cash)}</td>
               </tr>
