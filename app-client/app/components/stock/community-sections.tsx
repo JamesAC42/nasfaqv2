@@ -117,7 +117,7 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
           >
             <i style={{ width: `${max ? Math.min(100, (circulating / max) * 100) : 0}%` }} />
             {live.heldBack > 0 && max ? (
-              <b style={{ left: `${Math.min(100, (circulating / max) * 100)}%`, width: `${Math.min(100, (live.heldBack / max) * 100)}%` }} />
+              <b style={{ left: `${Math.min(100, (circulating / max) * 100)}%`, width: `${Math.max(0, Math.min(live.heldBack / max, 1 - circulating / max)) * 100}%` }} />
             ) : null}
             <s style={{ width: `${max ? Math.min(100, (buffer / max) * 100) : 0}%` }} />
           </div>
