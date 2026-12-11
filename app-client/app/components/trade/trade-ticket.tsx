@@ -18,6 +18,7 @@ import { money } from "@/app/lib/time";
 import { buildTradeConfirmation, getTradeFailureNotice, type TradeConfirmation, type TradeExecutionResult, type TradeFailureNotice, type TradeSide } from "@/app/lib/trade";
 import { BIG_ORDER_SLIP, FEE_RATE, fillPrice, maxBuyShares, maxSellShares, orderTotals, saleFeeShares, slippageFraction, stepShares } from "@/app/lib/trade-estimate.mjs";
 import { useFeature } from "@/app/lib/features";
+import { supplyNow, type SupplyNow } from "@/app/lib/supply-hold";
 import type { MarketAsset } from "@/app/lib/types";
 import { useNowEvery } from "@/app/lib/use-now";
 import { useAuth } from "@/app/providers/auth-provider";
@@ -146,11 +147,11 @@ function BuybackNote({ asset, held, yours }: { asset: MarketAsset; held: number;
   );
 }
 
-/** What the order runs into on the supply side: sold out, the last shares, or a buyback. */
-function SupplyNote({ asset, side, qty, held, yours }: { asset: MarketAsset; side: TradeSide; qty: number; held: number; yours: number }) {
+/** What the order runs into on the supply side: sold out, the last shares, shares back at the next tick, or a buyback. */
+function SupplyNote({ asset, live, side, qty, held, yours }: { asset: MarketAsset; live: SupplyNow; side: TradeSide; qty: number; held: number; yours: number }) {
   const spotlight = useBuybackSpotlight();
   const tf = useTimeFormat();
-  const forSale = asset.shares_for_sale ?? null;
+  const forSale = live.forSale;
   const max = asset.max_supply ?? null;
   if (spotlight && asset.trading_state === "buyback" && asset.buyback) return <BuybackNote asset={asset} held={held} yours={yours} />;
   if (asset.trading_state === "buyback" && asset.buyback) {
@@ -168,13 +169,23 @@ function SupplyNote({ asset, side, qty, held, yours }: { asset: MarketAsset; sid
     );
   }
   if (side !== "buy" || forSale === null) return null;
-  if (asset.sold_out) {
-    return (
+  // Shares players sold since the last tick (the supply hold): on sale again at the next one.
+  const back = live.heldBack >= 1 && live.backAt !== null ? { shares: Math.floor(live.heldBack), at: new Date(live.backAt) } : null;
+  const backLine = back ? `${back.shares.toLocaleString("en-US")} sold ${back.shares === 1 ? "share comes" : "shares come"} back at ${tf.clock(back.at)}` : "";
+  if (live.soldOut) {
+    return back ? (
       <p className={styles.supplyNote} data-tone="soldout">
         <b>
           <Term k="sold-out">Sold out</Term>
         </b>{" "}
-        Every share for sale is taken. Buys open again when someone sells.
+        until the next <Term k="held-back">tick</Term>: {backLine}.
+      </p>
+    ) : (
+      <p className={styles.supplyNote} data-tone="soldout">
+        <b>
+          <Term k="sold-out">Sold out</Term>
+        </b>{" "}
+        Every share for sale is taken. Buys open again when shares come back on sale.
       </p>
     );
   }
@@ -184,6 +195,12 @@ function SupplyNote({ asset, side, qty, held, yours }: { asset: MarketAsset; sid
     <p className={styles.supplyNote} data-tone="low">
       <b>{Math.floor(forSale).toLocaleString("en-US")}</b> <Term k="max-supply">shares left for sale</Term>
       {qty > forSale ? ". Your batch fills what's left when it runs." : "."}
+      {back ? (
+        <>
+          {" "}
+          <Term k="held-back">{backLine}</Term>, for orders placed after that.
+        </>
+      ) : null}
     </p>
   );
 }
@@ -334,13 +351,15 @@ export function TradeTicket({
 
   const qty = Math.max(0, Math.floor(Number(quantity) || 0));
   // Supply: a stock in a buyback takes no buys and the broker pays its buyback price for sells; a
-  // sold-out stock takes no buys until someone sells.
+  // sold-out stock takes no buys until shares come back on sale. Shares sold since the last tick come
+  // back at the next one (the supply hold): an order placed from that tick's batch on can take them.
   const frozen = asset.trading_state === "buyback";
-  const forSale = asset.shares_for_sale ?? null;
-  const soldOut = !frozen && Boolean(asset.sold_out);
+  const batchNow = useNowEvery(ORDER_BATCH_MS);
+  const live = supplyNow(asset, batchNow);
+  const forSale = live.forSale;
+  const soldOut = !frozen && live.soldOut;
   const buyBlocked = side === "buy" && (frozen || soldOut);
   const toBroker = frozen && side === "sell" && Boolean(asset.buyback);
-  const batchNow = useNowEvery(ORDER_BATCH_MS);
   const pending = useProfileStore((state) => state.pendingLiveOrders);
   const queuedSells = pending.filter((order) => order.side === "sell" && order.symbol.toUpperCase() === symbol).reduce((sum, order) => sum + order.requested_quantity, 0);
   // Selling to the broker: the offer on the shares still over the max that you held before the last
@@ -605,7 +624,7 @@ export function TradeTicket({
                 You hold {(holding?.quantity ?? 0).toLocaleString("en-US")} sh{tooMuch ? " · you don't hold that many" : ""}
               </p>
             ) : null}
-            <SupplyNote asset={asset} side={side} qty={qty} held={holding?.quantity ?? 0} yours={yourOfferShares({ held: holding?.quantity ?? 0, eligible: holding?.buyback_offer_shares ?? null })} />
+            <SupplyNote asset={asset} live={live} side={side} qty={qty} held={holding?.quantity ?? 0} yours={yourOfferShares({ held: holding?.quantity ?? 0, eligible: holding?.buyback_offer_shares ?? null })} />
             <p className={styles.batch} suppressHydrationWarning>
               Fills in the <b>{tf.clock(batchAt)}</b> <Term k="batch">batch</Term>
               {queuedAhead ? ` · ${queuedAhead} order${queuedAhead === 1 ? "" : "s"} queued on ${asset.symbol}` : ""}. The final price is set when the batch executes.

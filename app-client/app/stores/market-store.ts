@@ -15,6 +15,7 @@ import {
   normalizeTreasury,
 } from "@/app/lib/normalizers";
 import { getMarketClock } from "@/app/lib/market-clock";
+import { releaseHeldBack } from "@/app/lib/supply-hold";
 import { getMarketWsUrl } from "@/app/lib/ws";
 import { useAuthStore } from "@/app/stores/auth-store";
 import { useProfileStore } from "@/app/stores/profile-store";
@@ -97,7 +98,7 @@ function patchAssetFromTrade(asset: MarketAsset, payload: Record<string, unknown
   };
 }
 
-/** Supply after a fill (the fill event carries it): held, left for sale, sold out. */
+/** Supply after a fill (the fill event carries it): held, left for sale, sold out, held back for the next tick. */
 function supplyFromQuote(asset: MarketAsset, quote: Record<string, unknown>): Partial<MarketAsset> {
   const forSale = toNumber(quote.shares_for_sale);
   if (forSale === null) return {};
@@ -107,6 +108,7 @@ function supplyFromQuote(asset: MarketAsset, quote: Record<string, unknown>): Pa
     circulating_supply: toNumber(quote.circulating_supply) ?? asset.circulating_supply,
     trading_state: state,
     sold_out: state === "open" && forSale <= 0,
+    ...("held_back" in quote ? { held_back: toNumber(quote.held_back) ?? 0, held_back_until: typeof quote.held_back_until === "string" ? quote.held_back_until : null } : {}),
   };
 }
 
@@ -509,8 +511,11 @@ export const useMarketStore = create<MarketState>((set, get) => ({
             (Array.isArray(payload.adjustments) ? (payload.adjustments as Array<Record<string, unknown>>) : []).map((item) => [String(item.symbol || "").toUpperCase(), item])
           );
 
+          // Shares sold before this tick are on sale again (the supply hold): every stock, ticked or not.
+          const tickNow = Date.now();
           set((state) => ({
-            assets: state.assets.map((asset) => {
+            assets: state.assets.map((stored) => {
+              const asset = releaseHeldBack(stored, tickNow);
               const quote = quotes.find((item) => String(item.symbol || "").toUpperCase() === asset.symbol.toUpperCase());
               const patched = quote ? patchAssetFromQuote(asset, quote) : asset;
               const tick = landed.get(asset.symbol.toUpperCase());

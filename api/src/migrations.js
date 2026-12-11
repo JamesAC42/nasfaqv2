@@ -2261,6 +2261,11 @@ async function applySchema(pool) {
   // in the payout's total): per share for the stock, and what one holder got.
   await pool.query(`ALTER TABLE market.weekly_asset_evaluations ADD COLUMN IF NOT EXISTS holder_per_share NUMERIC NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE market.dividend_payouts ADD COLUMN IF NOT EXISTS holder_amount NUMERIC NOT NULL DEFAULT 0`);
+
+  // The supply hold (services/marketSupply.js, behind the supply-hold flag): shares players sold that
+  // aren't for sale again until the tick that releases them, [{ "at": ISO time, "shares": n }]. Part
+  // of treasury_supply; only the shares a buy can take leave them out.
+  await pool.query(`ALTER TABLE market.market_assets ADD COLUMN IF NOT EXISTS supply_holds JSONB NOT NULL DEFAULT '[]'::jsonb`);
 }
 
 module.exports = { applySchema };

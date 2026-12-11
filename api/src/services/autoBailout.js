@@ -66,7 +66,8 @@ async function loadPlayers(db, evalDate, { activeDays = economy.SETTINGS.bailout
 /**
  * What one share of the cheapest stock a player could buy costs, fee included, or null if nothing can
  * be bought. `stocks` are market_assets rows as they stand after the review. A frozen or sold-out stock
- * doesn't count, and neither does one with no fair value yet (trading refuses it).
+ * doesn't count, and neither does one with no fair value yet (trading refuses it). Shares sold since
+ * the last tick count as for sale (the rows carry no supply_holds): they are again within hours.
  */
 function cheapestShareCost(stocks) {
   let cheapest = null;

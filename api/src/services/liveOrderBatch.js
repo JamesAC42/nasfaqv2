@@ -16,7 +16,7 @@ const LOCK_NOT_AVAILABLE = "55P03";
 async function lockChunk(client, orderIds) {
   const { rows: orders } = await client.query(
     `
-    SELECT o.id, o.user_id, o.asset_id, o.side, o.requested_quantity, o.held_cash
+    SELECT o.id, o.user_id, o.asset_id, o.side, o.requested_quantity, o.held_cash, o.execute_after
     FROM market.trade_orders o
     WHERE o.id = ANY($1::bigint[])
       AND o.order_type = 'live_market'
@@ -38,7 +38,7 @@ async function lockChunk(client, orderIds) {
       SELECT
         a.id, a.symbol, a.display_name, c.icon, c.color, a.status, a.current_mid_price, a.current_bid_price, a.current_ask_price,
         a.current_premium_pct, a.current_fair_value, a.current_persistent_offset, a.current_transient_offset, a.offsets_updated_at,
-        a.circulating_supply, a.treasury_supply, a.max_supply, a.broker_buffer_pct, a.trading_state, a.liquidity_depth, a.spread_bps,
+        a.circulating_supply, a.treasury_supply, a.max_supply, a.broker_buffer_pct, a.supply_holds, a.trading_state, a.liquidity_depth, a.spread_bps,
         a.latest_snapshot_id
       FROM market.market_assets a
       JOIN yt.youtube_channels c ON c.youtube_channel_id = a.youtube_channel_id
@@ -233,8 +233,9 @@ async function writeChunk(client, plan, { batchId, marketDate }) {
         offsets_updated_at = COALESCE(s.offsets_updated_at, a.offsets_updated_at),
         circulating_supply = s.circulating_supply,
         treasury_supply = s.treasury_supply,
+        supply_holds = COALESCE(s.supply_holds, a.supply_holds),
         updated_at = now()
-      FROM jsonb_to_recordset($1::jsonb) AS s(id bigint, mid numeric, bid numeric, ask numeric, premium numeric, persistent_offset numeric, transient_offset numeric, offsets_updated_at timestamptz, circulating_supply numeric, treasury_supply numeric)
+      FROM jsonb_to_recordset($1::jsonb) AS s(id bigint, mid numeric, bid numeric, ask numeric, premium numeric, persistent_offset numeric, transient_offset numeric, offsets_updated_at timestamptz, circulating_supply numeric, treasury_supply numeric, supply_holds jsonb)
       WHERE a.id = s.id
     `,
       [JSON.stringify(plan.assets)]

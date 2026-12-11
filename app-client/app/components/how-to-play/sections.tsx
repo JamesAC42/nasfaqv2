@@ -106,6 +106,7 @@ function SubHead({ children, aside }: { children: ReactNode; aside?: ReactNode }
 // ── 01 Market ───────────────────────────────────────────────────────────────
 
 export function MarketSection() {
+  const supplyHold = useFeature("supply-hold");
   return (
     <Section
       id="market"
@@ -146,7 +147,9 @@ export function MarketSection() {
           {
             k: "supply",
             title: "Shares can sell out",
-            body: "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker, selling gives them back. When nothing's left for sale, buys are turned down until someone sells or Saturday's review raises the max.",
+            body: supplyHold
+              ? "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker; selling gives them back, and they go on sale again at the next tick. When nothing's left for sale, buys are turned down until sold shares come back at a tick or Saturday's review raises the max."
+              : "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker, selling gives them back. When nothing's left for sale, buys are turned down until someone sells or Saturday's review raises the max.",
           },
           {
             k: "score",
@@ -162,6 +165,7 @@ export function MarketSection() {
 // ── 02 Trading ──────────────────────────────────────────────────────────────
 
 export function TradingSection() {
+  const supplyHold = useFeature("supply-hold");
   return (
     <Section
       id="trading"
@@ -197,7 +201,7 @@ export function TradingSection() {
         <TicketDemo />
       </div>
       <Rules
-        cols={3}
+        cols={supplyHold ? 4 : 3}
         items={[
           { k: "1%", title: "Fee on quick sells", body: "Only on shares you sell within 24 hours of buying them, newest first. Buys are free, and so is selling anything you've held longer. The ticket shows when yours turn fee-free." },
           { k: "180 sh", title: "Per tick window", body: "You can queue up to 180 shares between two ticks, buys and sells together." },
@@ -206,6 +210,15 @@ export function TradingSection() {
             title: "Market closed?",
             body: "Trading pauses while the daily settlement runs around 09:00 ET (and if admins ever halt it). Queued orders wait and fill in the first batch after it reopens; new orders can't be placed until then.",
           },
+          ...(supplyHold
+            ? [
+                {
+                  k: "next tick",
+                  title: "Sold shares wait",
+                  body: "A sale pays you when its batch fills, but its shares go back on sale only at the next tick. Buys placed before that tick can't take them, even in the tick's own batch. Stock pages show how many come back, and when.",
+                },
+              ]
+            : []),
         ]}
       />
     </Section>

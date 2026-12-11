@@ -504,6 +504,7 @@ async function resetMarketState(pool, { allowed = isMarketResetAllowed(), commun
         max_supply = $1::numeric,
         circulating_supply = $2::numeric,
         treasury_supply = $1::numeric - $2::numeric,
+        supply_holds = '[]'::jsonb,
         liquidity_depth = $3::numeric,
         current_fair_value = NULL,
         current_fair_value_raw = NULL,

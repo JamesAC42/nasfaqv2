@@ -20,6 +20,9 @@ import { useChannelStreams, useSuperchats } from "@/app/components/stock/use-sto
 import { feePct, feeSharesFor, n2, TradeTicket, useFeeRule } from "@/app/components/trade/trade-ticket";
 import { orderTotals } from "@/app/lib/trade-estimate.mjs";
 import { activeBuyback, useBuybackSpotlight } from "@/app/lib/buyback";
+import { supplyNow } from "@/app/lib/supply-hold";
+import { useTimeFormat } from "@/app/lib/use-display-time";
+import { useNowEvery } from "@/app/lib/use-now";
 import { closeSeries, unitLabel } from "@/app/lib/market-units";
 import { talentAccent } from "@/app/lib/talent-color";
 import { money, signedPct, toneOf } from "@/app/lib/time";
@@ -162,6 +165,9 @@ function DossierBody({ asset }: { asset: MarketAsset }) {
   const active = useScrollSpy(useMemo(() => SECTIONS.map(([id]) => id), []));
   const spotlight = useBuybackSpotlight();
   const frozen = Boolean(activeBuyback(asset));
+  // Sold out or not as of this minute: shares sold since the last tick come back at the next one.
+  const supplyLive = supplyNow(asset, useNowEvery(60_000));
+  const tf = useTimeFormat();
 
   useEffect(() => {
     if (!channels.length) void fetchChannels();
@@ -245,9 +251,16 @@ function DossierBody({ asset }: { asset: MarketAsset }) {
                 <a href="#s-holders" className={styles.supplyPill} data-state="buyback">
                   <Term k="buyback">BUYBACK</Term>
                 </a>
-              ) : asset.sold_out ? (
+              ) : supplyLive.soldOut ? (
                 <a href="#s-holders" className={styles.supplyPill} data-state="soldout">
                   <Term k="sold-out">SOLD OUT</Term>
+                </a>
+              ) : null}
+              {asset.trading_state !== "buyback" && supplyLive.heldBack >= 1 && supplyLive.backAt !== null ? (
+                <a href="#s-holders" className={styles.supplyPill} data-state="held">
+                  <Term k="held-back">
+                    +{Math.floor(supplyLive.heldBack).toLocaleString("en-US")} AT {tf.clock(new Date(supplyLive.backAt))}
+                  </Term>
                 </a>
               ) : null}
             </div>

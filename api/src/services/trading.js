@@ -173,6 +173,7 @@ async function getLockedAssetBySymbol(client, symbol, { lock = true } = {}) {
       a.treasury_supply,
       a.max_supply,
       a.broker_buffer_pct,
+      a.supply_holds,
       a.trading_state,
       a.liquidity_depth,
       a.spread_bps,
@@ -512,6 +513,7 @@ async function getLockedPendingLiveOrder(client, orderId) {
       o.side,
       o.requested_quantity,
       o.held_cash,
+      o.execute_after,
       a.symbol
     FROM market.trade_orders o
     JOIN market.market_assets a ON a.id = o.asset_id
@@ -546,6 +548,8 @@ async function executeOrder(pool, {
     let effectiveQuantity = quantity;
     // What a queued buy set aside when it was placed: spendable again for this fill.
     let heldCash = 0;
+    // The batch a queued order fills in (the supply hold reads it); a direct order fills now.
+    let orderAt = null;
 
     if (existingOrderId) {
       const pendingOrder = await getLockedPendingLiveOrder(client, existingOrderId);
@@ -559,6 +563,7 @@ async function executeOrder(pool, {
       effectiveSide = pendingOrder.side;
       effectiveQuantity = pendingOrder.requested_quantity;
       heldCash = toNumber(pendingOrder.held_cash, 0);
+      orderAt = pendingOrder.execute_after ? new Date(pendingOrder.execute_after) : null;
     }
 
     const status = await marketState.getMarketStatusWithClient(client);
@@ -594,8 +599,10 @@ async function executeOrder(pool, {
       }
       buyback = await supply.getActiveBuyback(client, asset.id, { lock: true });
     }
+    // Shares sold since the last tick aren't for sale to an order placed before it (the supply hold).
+    const fillNow = new Date();
     if (effectiveSide === "buy") {
-      const forSale = Math.floor(supply.sharesForSale(asset) * 1e6) / 1e6;
+      const forSale = Math.floor(supply.sharesForSale(asset, orderAt ?? fillNow) * 1e6) / 1e6;
       if (!(forSale > 0)) {
         const error = new Error("sold_out");
         error.code = "sold_out";
@@ -607,7 +614,7 @@ async function executeOrder(pool, {
     const cashAccount = await ensureUserCashAccount(client, effectiveUserId);
     const holding = await getLockedHolding(client, effectiveUserId, asset.id);
     const feeRate = getTradingFeeRate();
-    const now = new Date();
+    const now = fillNow;
     // The market package (marketPackage.js): buys pay no fee, a sale pays it on the shares it takes
     // from the last day's buys (newest first). Read with the holding locked, so no fill lands between.
     const packageOn = marketPackage.isOn();
@@ -819,12 +826,17 @@ async function executeOrder(pool, {
           persistentOffset,
           transientOffset,
         });
-    await supply.moveShares(client, asset.id, effectiveSide === "buy" ? parsedQuantity : -parsedQuantity);
-    // The stock's supply after this fill, for the live floor (sold out, shares left for sale).
-    const heldAfter = Math.max(0, toNumber(asset.circulating_supply, 0) + (effectiveSide === "buy" ? parsedQuantity : -parsedQuantity));
+    // A sale's shares wait for the next tick after its batch (the supply hold); a buy leaves the holds be.
+    const shareDelta = effectiveSide === "buy" ? parsedQuantity : -parsedQuantity;
+    const holdsAfter = effectiveSide === "sell" ? supply.holdsAfterFill(asset, { delta: shareDelta, soldAt: orderAt ?? now, now }) : null;
+    await supply.moveShares(client, asset.id, shareDelta, holdsAfter);
+    // The stock's supply after this fill, for the live floor (sold out, shares left for sale, held back).
+    const heldAfter = Math.max(0, toNumber(asset.circulating_supply, 0) + shareDelta);
+    const assetAfter = { ...asset, circulating_supply: heldAfter, treasury_supply: Math.max(0, toNumber(asset.max_supply, 0) - heldAfter), supply_holds: holdsAfter ?? asset.supply_holds };
     const supplyAfter = {
       circulating_supply: heldAfter,
-      shares_for_sale: supply.sharesForSale({ ...asset, circulating_supply: heldAfter, treasury_supply: Math.max(0, toNumber(asset.max_supply, 0) - heldAfter) }),
+      shares_for_sale: supply.sharesForSale(assetAfter, now),
+      ...supply.holdView(assetAfter, now),
       trading_state: asset.trading_state || "open",
     };
     Object.assign(updatedQuote, supplyAfter);
@@ -870,6 +882,8 @@ async function executeOrder(pool, {
         premium_pct: updatedQuote.premium_pct,
         circulating_supply: supplyAfter.circulating_supply,
         shares_for_sale: supplyAfter.shares_for_sale,
+        held_back: supplyAfter.held_back,
+        held_back_until: supplyAfter.held_back_until,
         trading_state: supplyAfter.trading_state,
         updated_at: fillRow.ts,
       },
@@ -1119,7 +1133,8 @@ async function submitLiveOrder(pool, { userId, symbol, side, quantity, redis = n
       error.code = "buyback_frozen";
       throw error;
     }
-    if (normalizedSide === "buy" && !(supply.sharesForSale(asset) > 0)) {
+    // Against the order's own batch: shares held until a tick at or after it aren't its to take.
+    if (normalizedSide === "buy" && !(supply.sharesForSale(asset, computeNextLiveOrderTick(new Date())) > 0)) {
       const error = new Error("sold_out");
       error.code = "sold_out";
       throw error;
@@ -1610,8 +1625,10 @@ function planLiveOrderChunk({ orders, assets, buybacks, lateShares = new Map(), 
         if (side === "buy") throw coded("buyback_frozen");
         buyback = buybacks.get(assetId) || null;
       }
+      // The batch this order fills in: the supply hold keeps shares sold since the last tick from it.
+      const orderAt = order.execute_after ? new Date(order.execute_after) : now;
       if (side === "buy") {
-        const forSale = Math.floor(supply.sharesForSale(asset) * 1e6) / 1e6;
+        const forSale = Math.floor(supply.sharesForSale(asset, orderAt) * 1e6) / 1e6;
         if (!(forSale > 0)) throw coded("sold_out");
         parsedQuantity = Math.min(parsedQuantity, forSale);
       }
@@ -1731,8 +1748,11 @@ function planLiveOrderChunk({ orders, assets, buybacks, lateShares = new Map(), 
       }
 
       const delta = side === "buy" ? parsedQuantity : -parsedQuantity;
+      // A sale's shares wait for the next tick after its batch (supply.holdsAfterFill, as executeOrder).
+      if (side === "sell") asset.supply_holds = supply.holdsAfterFill(asset, { delta, soldAt: orderAt, now });
       // What the event reports (doubles), worked out from the supply before this fill moves it.
       const heldAfter = Math.max(0, toNumber(asset.circulating_supply, 0) + delta);
+      const assetAfter = { ...asset, circulating_supply: heldAfter, treasury_supply: Math.max(0, toNumber(asset.max_supply, 0) - heldAfter) };
       fill.quote = {
         asset_id: asset.id,
         symbol: asset.symbol,
@@ -1742,7 +1762,8 @@ function planLiveOrderChunk({ orders, assets, buybacks, lateShares = new Map(), 
         ask_price: buyback ? toNumber(asset.current_ask_price, 0) : asset.current_ask_price,
         premium_pct: buyback ? toNumber(asset.current_premium_pct, 0) : asset.current_premium_pct,
         circulating_supply: heldAfter,
-        shares_for_sale: supply.sharesForSale({ ...asset, circulating_supply: heldAfter, treasury_supply: Math.max(0, toNumber(asset.max_supply, 0) - heldAfter) }),
+        shares_for_sale: supply.sharesForSale(assetAfter, now),
+        ...supply.holdView(assetAfter, now),
         trading_state: asset.trading_state || "open",
       };
       // supply.moveShares, in the column's exact arithmetic.
@@ -1802,6 +1823,7 @@ function planLiveOrderChunk({ orders, assets, buybacks, lateShares = new Map(), 
         : {}),
       circulating_supply: asset.circulating_supply,
       treasury_supply: asset.treasury_supply,
+      supply_holds: supply.holdsOf(asset).map((hold) => ({ at: new Date(hold.at).toISOString(), shares: hold.shares })),
     })),
     dailyStates: [...dailyByAsset.values()].map((daily) => ({ ...daily, volume_shares: pgNumeric.toString(daily.volume_shares), volume_cash: pgNumeric.toString(daily.volume_cash) })),
     buybacks: [...buybackTallies.values()].map((tally) => ({ id: tally.id, shares: pgNumeric.toString(tally.shares), cash: pgNumeric.toString(tally.cash) })),

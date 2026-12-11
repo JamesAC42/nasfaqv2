@@ -69,11 +69,27 @@ is most of the fun).
 - **Max shares** is set every week from the channel's subscriber count, on a bell curve across the
   listed channels (bigger channel, more shares: 6,000 to 30,000 by default).
 - **Held** is the shares players own. **Broker's buffer** is 2% of max shares that never go on sale.
-  **For sale** = max shares − held − buffer.
+  **For sale** = max shares − held − buffer − held back.
 - **Buying takes shares from the broker, selling gives them back.** When a stock has nothing for sale
-  it is *sold out*: buys are refused until someone sells. A batch order bigger than what's left fills
-  what's left. (BBB: purchases lock at the next tick; we lock the moment the last share goes, which
-  is simpler to read and can't overshoot the max.)
+  it is *sold out*: buys are refused until shares come back on sale. A batch order bigger than what's
+  left fills what's left. (BBB: purchases lock at the next tick; we lock the moment the last share
+  goes, which is simpler to read and can't overshoot the max.)
+- **Sold shares wait for the next tick** (the supply hold, market-wide flag `supply-hold`, on). A sale
+  pays the seller when its batch fills, but the shares it gives back are *held back* until the next
+  tick after that batch: a sale in the 14:50 batch comes back at 15:00, one in the 15:00 batch at
+  21:00. A buy only gets them if it was placed after they came back, so an order queued before the
+  tick can't take them even in the tick's own batch, and nobody can sell on one account and buy the
+  same shares straight back on another. Only what a sale adds to the broker's shares is held (a sale
+  while a stock is over its max adds nothing).
+  - `market_assets.supply_holds` lists them by the tick that releases them. They stay in
+    `treasury_supply` (held + broker = max still holds), so held shares, net worth, market cap and
+    the weekly evaluation never count them; only `sharesForSale` leaves them out.
+  - The release follows the tick clock (09:00, 15:00, 21:00, 03:00 ET), not the tick's own run, so
+    frozen, new and unticked stocks get their shares back on time too.
+  - Forced buybacks leave a stock at its max, so they put nothing on sale and hold nothing. The
+    auto-bailout's cheapest share and the settlement's supply watch count held shares as for sale.
+    A market reset and an IPO reversal clear every hold.
+  - Turning the flag off puts every held share on sale at once; sales hold nothing while it's off.
 - **Orders are for whole shares.** A sale may also be exactly everything a player has left (held
   minus queued sells), so a fraction already held can be sold. Fractions can still be held: a
   forced buyback takes each holder's share of the excess to six decimals, and a buy that takes the
