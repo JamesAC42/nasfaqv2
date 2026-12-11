@@ -1,0 +1,13 @@
+{
+  "title": "More shares, and sold shares wait for the next tick",
+  "changes": [
+    {
+      "kind": "improved",
+      "text": "Every stock’s max shares go up by a quarter, starting with the December 12 review, so there are more shares to go around."
+    },
+    {
+      "kind": "new",
+      "text": "Shares you sell go back on sale at the next tick (09:00, 15:00, 21:00 or 03:00 ET), not right away. You’re still paid as soon as your sale fills. Buys placed before that tick can’t take them, even in the tick’s own batch. Stock pages show how many shares come back, and when."
+    }
+  ]
+}
