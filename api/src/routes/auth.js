@@ -23,8 +23,8 @@ router.get("/me", async (req, res) => {
     return res.status(401).json({ error: "unauthenticated" });
   }
 
-  // Every page load asks this, so it's where a signed-in browser without a device id gets one
-  // (services/deviceId.js). Never cached: the cookie is this browser's alone.
+  // Every page load asks this, so it's where a signed-in browser without a device id gets one, once
+  // DEVICE_COOKIE is on (services/deviceId.js). Never cached: the cookie is this browser's alone.
   res.set("Cache-Control", "private, no-store");
   ensureDevice(req, res);
   res.json({

@@ -2,8 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
 const { Pool } = require("pg");
-const { buildReport, creditEvidence } = require("../src/services/altWatch");
-const { hashDevice, readDeviceId } = require("../src/services/deviceId");
+const { buildReport, creditEvidence, placeSql } = require("../src/services/altWatch");
+const { deviceRecordingEnabled, hashDevice, readDeviceId } = require("../src/services/deviceId");
 
 // Alt watch (services/altWatch.js) and the device id (services/deviceId.js): the grouping rule on
 // made-up evidence, then everything end to end on a freshly migrated database of its own.
@@ -18,6 +18,13 @@ const handoff = (from, to, shares = 50, value = 500) => ({
   directions: [{ from, to, times: 2, shares, seller_share: 1 }],
 });
 const orders = (x, y, strong = false) => ({ x, y, kind: "orders", value: 0, together: strong ? 9 : 5, stocks: strong ? 3 : 1, ratio: 0.9, median_gap_s: 30, strong });
+
+test("device ids are off unless DEVICE_COOKIE is on; while off, the place query doesn't read device hashes", () => {
+  for (const value of [undefined, "", "off", "false", "0", "maybe"]) assert.equal(deviceRecordingEnabled({ DEVICE_COOKIE: value }), false, String(value));
+  for (const value of ["on", "ON", " yes ", "true", "1"]) assert.equal(deviceRecordingEnabled({ DEVICE_COOKIE: value }), true, value);
+  assert.doesNotMatch(placeSql({ device: false }), /device_hash/);
+  assert.match(placeSql({ device: true }), /signup_device_hash/);
+});
 
 test("a shared IP alone links nobody and isn't even a lead", () => {
   const report = buildReport([place(1, 2)]);
@@ -180,7 +187,7 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
   const pool = new Pool({ connectionString: target.href });
   const saved = { salt: process.env.IP_HASH_SALT, device: process.env.DEVICE_COOKIE };
   process.env.IP_HASH_SALT = "altwatch-test-salt";
-  delete process.env.DEVICE_COOKIE;
+  process.env.DEVICE_COOKIE = "on"; // off by default; the off tests unset it and put it back
   t.after(async () => {
     for (const [key, value] of [["IP_HASH_SALT", saved.salt], ["DEVICE_COOKIE", saved.device]]) {
       if (value === undefined) delete process.env[key];
@@ -347,6 +354,34 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     assert.equal(report.device_accounts, 2);
   });
 
+  await t.test("with device ids off, stored device hashes are no evidence: the alts are only a Credit lead", async () => {
+    delete process.env.DEVICE_COOKIE;
+    try {
+      // No `fresh`: the report with device ids on is cached, and must not be served for this one.
+      const report = await altWatch.altWatch(pool, { days: 30 });
+      const idsOf = (entry) => entry.accounts.map((account) => account.id);
+      assert.equal(report.device_linking, false);
+      assert.equal(report.device_accounts, null);
+      assert.equal(report.ip_accounts, 4);
+      assert.deepEqual(report.groups, []);
+      assert.deepEqual(
+        report.leads.map((lead) => [lead.kind, idsOf(lead)]),
+        [
+          ["credit", [altMain, altTwo]],
+          ["credit", [payer, payee]],
+          ["handoff", [hub, ...feeders]],
+          ["orders", ring],
+          ["lookalike", alike],
+        ]
+      );
+      assert.equal(report.leads[0].value_moved.credit, 42_000);
+      const links = [...report.groups, ...report.leads].flatMap((entry) => entry.links);
+      assert.equal(links.some((link) => link.evidence.place), false, "no place evidence: the device pair is gone, and a shared IP alone isn't listed");
+    } finally {
+      process.env.DEVICE_COOKIE = "on";
+    }
+  });
+
   const call = await serve(
     t,
     async (req) => ({ pool, redis: null, user: await auth.getAuthenticatedUser(pool, req) }),
@@ -435,17 +470,38 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     assert.deepEqual(rows.map((row) => row.last_device_hash), [hashDevice(device)]);
   });
 
-  await t.test("DEVICE_COOKIE=off sets and records nothing", async () => {
-    process.env.DEVICE_COOKIE = "off";
-    try {
-      const res = await register("Quietcomer");
-      assert.equal(res.status, 201);
-      assert.equal(deviceOf(res.cookies), null);
-      const { rows } = await pool.query(`SELECT signup_device_hash FROM market.users WHERE id = $1`, [res.body.user.id]);
-      assert.equal(rows[0].signup_device_hash, null);
-      assert.equal(deviceOf((await call("GET", "/api/auth/me", { cookie: player })).cookies), null);
-    } finally {
-      delete process.env.DEVICE_COOKIE;
-    }
-  });
+  for (const [label, value] of [["unset (the default)", undefined], ["set to off", "off"]]) {
+    await t.test(`with DEVICE_COOKIE ${label}, sign-up, sign-in and /me set no device cookie and record no device hash`, async () => {
+      if (value === undefined) delete process.env.DEVICE_COOKIE;
+      else process.env.DEVICE_COOKIE = value;
+      try {
+        const name = value === undefined ? "Quietcomer" : "Stillcomer";
+        const signedUp = await register(name);
+        assert.equal(signedUp.status, 201);
+        assert.deepEqual(signedUp.cookies.map((cookie) => cookie.split("=")[0]), ["nasfaq_session"]);
+        const signedIn = await call("POST", "/api/auth/login", { body: { username: name, password: "correct horse battery" } });
+        assert.equal(signedIn.status, 200);
+        assert.equal(deviceOf(signedIn.cookies), null);
+        // A browser that kept an id from before: still nothing new, and its hash isn't recorded.
+        const old = "nasfaq_device=cccccccccccccccccccccc";
+        const withOld = await call("POST", "/api/auth/login", { body: { username: name, password: "correct horse battery" }, cookie: old });
+        assert.equal(deviceOf(withOld.cookies), null);
+        const session = withOld.cookies.find((cookie) => cookie.startsWith("nasfaq_session="));
+        await pool.query(`UPDATE market.user_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = $1`, [signedUp.body.user.id]);
+        const me = await call("GET", "/api/auth/me", { cookie: `${session}; ${old}` });
+        assert.equal(me.status, 200);
+        assert.equal(deviceOf(me.cookies), null);
+        assert.equal(deviceOf((await call("GET", "/api/auth/me", { cookie: player })).cookies), null);
+        const { rows } = await pool.query(
+          `SELECT u.signup_device_hash, s.last_device_hash, s.last_seen_at > now() - interval '1 minute' AS seen
+           FROM market.users u JOIN market.user_sessions s ON s.user_id = u.id WHERE u.id = $1 ORDER BY s.id`,
+          [signedUp.body.user.id]
+        );
+        assert.deepEqual(rows.map(({ seen: _seen, ...row }) => row), Array(3).fill({ signup_device_hash: null, last_device_hash: null }));
+        assert.equal(rows[2].seen, true, "/me's last-seen write ran, without a device hash");
+      } finally {
+        process.env.DEVICE_COOKIE = "on";
+      }
+    });
+  }
 });

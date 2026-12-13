@@ -290,12 +290,19 @@ export function AdminAltWatch() {
       </div>
       {error ? <Notice>{error}</Notice> : null}
       {report && !report.ip_linking ? <Notice tone="info">IP linking is off: IP_HASH_SALT isn’t set on the API, so no IP addresses are compared.</Notice> : null}
-      {report && !report.device_linking ? <Notice tone="info">Device ids aren’t being recorded: DEVICE_COOKIE is off on the API.</Notice> : null}
+      {report && !report.device_linking ? (
+        <Notice tone="info">
+          Device linking is off. It’s off until DEVICE_COOKIE is turned on for the API, so no device cookie is set or recorded, and this page uses no device ids. Same place
+          means a shared IP address.
+        </Notice>
+      ) : null}
       {report ? (
         <p className={styles.coverage}>
-          IP hashes for {plural(report.ip_accounts, "account")} · device ids for {plural(report.device_accounts, "account")} · worked out {ago(report.generated_at, now)} ago
-          {report.device_linking && (report.device_accounts < report.ip_accounts || report.device_accounts < 50) ? (
-            <span>Device ids only started being recorded with this release, so accounts that haven’t signed in since don’t have one yet.</span>
+          IP hashes for {plural(report.ip_accounts, "account")}
+          {report.device_linking && report.device_accounts !== null ? <> · device ids for {plural(report.device_accounts, "account")}</> : null} · worked out{" "}
+          {ago(report.generated_at, now)} ago
+          {report.device_linking && report.device_accounts !== null && (report.device_accounts < report.ip_accounts || report.device_accounts < 50) ? (
+            <span>Device ids are only recorded since device linking was turned on, so accounts that haven’t signed in since don’t have one yet.</span>
           ) : null}
         </p>
       ) : null}
@@ -353,8 +360,12 @@ export function AdminAltWatch() {
           </dd>
           <dt>{KIND_LABEL.place}</dt>
           <dd>
-            They used the same IP address or the same browser (its device id). Both together still count as one kind, since a family computer gives both. A shared IP alone is
-            never listed: homes, schools and phone networks share them. Each user’s page shows those.
+            {report && !report.device_linking ? (
+              <>They used the same IP address.</>
+            ) : (
+              <>They used the same IP address or the same browser (its device id). Both together still count as one kind, since a family computer gives both.</>
+            )}{" "}
+            A shared IP alone is never listed: homes, schools and phone networks share them. Each user’s page shows those.
           </dd>
           <dt>{KIND_LABEL.lookalike}</dt>
           <dd>The same username stem, or the same inbox name at the same email domain. A shared uncommon domain alone doesn’t count: a school or small provider gives everyone the same one.</dd>

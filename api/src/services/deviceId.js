@@ -11,8 +11,9 @@
 // last_device_hash (written with last_seen_at), next to last_ip_hash. It survives signing out, which
 // is how it links accounts used one after another in the same browser.
 //
-// Recording runs for everyone, so Alt watch has history when its flag turns on (features/README.md:
-// background recording isn't gated). DEVICE_COOKIE=off stops setting and recording it.
+// Off unless DEVICE_COOKIE is on (or true, 1, yes): until then nothing here sets a cookie or records a
+// hash, and Alt watch doesn't read the hashes already stored. Turning it on waits for a retention
+// rule, a notice on the site and the privacy page text, then DEVICE_COOKIE=on on the API.
 
 const crypto = require("node:crypto");
 
@@ -21,7 +22,7 @@ const MAX_AGE_SECONDS = 2 * 365 * 86_400;
 const ID_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 
 function deviceRecordingEnabled(env = process.env) {
-  return !["off", "false", "0", "no"].includes(String(env.DEVICE_COOKIE ?? "").trim().toLowerCase());
+  return ["on", "true", "1", "yes"].includes(String(env.DEVICE_COOKIE ?? "").trim().toLowerCase());
 }
 
 function cookieValue(req, name = DEVICE_COOKIE_NAME) {

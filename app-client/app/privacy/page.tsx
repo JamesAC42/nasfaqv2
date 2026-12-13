@@ -76,9 +76,8 @@ const sections: LegalSection[] = [
               When you sign in we create a random session token. The database keeps only a hash of it, plus when it was
               created, when it expires, when it was last used, and whether you signed out. We also note which days you
               were signed in, to count how many players come back. To spot one person running several accounts, we also
-              keep a salted code made from the IP address you signed up from and the one each session last used, and a
-              hash of your device id from the same moments (see <a href="#cookies">Cookies</a>). Neither can be turned
-              back into an address or a cookie, and only admins see which accounts share one.
+              keep a salted code made from the IP address you signed up from and the one each session last used. It can’t
+              be turned back into an address, and only admins see which accounts share one.
             </p>
           </Fact>
           <Fact term="Invite links">
@@ -285,21 +284,13 @@ const sections: LegalSection[] = [
     body: (
       <>
         <p>
-          We use <strong>two cookies</strong> of our own, and no advertising cookies.
+          We use <strong>one cookie</strong>, and no advertising or tracking cookies.
         </p>
         <Facts mono>
           <Fact term="nasfaq_session">
             <p>
               Keeps you signed in. It holds a random token, can’t be read by page scripts (HttpOnly), and lasts 30
               days or until you sign out.
-            </p>
-          </Fact>
-          <Fact term="nasfaq_device">
-            <p>
-              A random id we make once per browser when you sign in, so admins can see when several accounts are used
-              from the same browser (one account per person; see the <Link href="/terms">Usage policy</Link>). It holds
-              nothing about you or your device, can’t be read by page scripts (HttpOnly), stays after you sign out, and
-              lasts two years. We keep only a hash of it. Signed-out visitors don’t get it.
             </p>
           </Fact>
         </Facts>
@@ -356,7 +347,7 @@ const sections: LegalSection[] = [
         <ul>
           <li>
             <strong>Your account and game data</strong> are kept for as long as your account exists, and so are the
-            codes made from your IP address and device id that are kept with it.
+            salted IP codes kept with it.
           </li>
           <li>
             <strong>Sessions</strong> stop working after 30 days or when you sign out. <strong>Verification links</strong>{" "}
@@ -463,7 +454,7 @@ export default function PrivacyPage() {
         <>
           Your <strong>username, profile, trades, posts and ranks are public</strong>. Your email and password never are.
         </>,
-        <>No ads, no selling your data, no advertising cookies. One cookie keeps you signed in, and one helps us spot alt accounts.</>,
+        <>No ads, no selling your data, no tracking cookies. One cookie keeps you signed in.</>,
         <>
           We only use <strong>public</strong> YouTube data.
         </>,

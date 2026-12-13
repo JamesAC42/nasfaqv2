@@ -1,4 +1,4 @@
 {
   "state": "staff",
-  "description": "Alt watch: the admin page at /admin/alt-watch and GET /api/admin/alt-watch, which group accounts that two different kinds of evidence tie together (same place by IP or device id, orders placed together, hand-offs, sign-ins together, look-alike names or emails, Credit between them) and rank them by value moved between them. Admin-only either way; the flag keeps it to a preview. Device ids are recorded for every signed-in browser whatever the state (services/deviceId.js)."
+  "description": "Alt watch: the admin page at /admin/alt-watch and GET /api/admin/alt-watch, which group accounts that two different kinds of evidence tie together (same place by IP or device id, orders placed together, hand-offs, sign-ins together, look-alike names or emails, Credit between them) and rank them by value moved between them. Admin-only either way; the flag keeps it to a preview. Device ids are a separate switch, off unless DEVICE_COOKIE is on (services/deviceId.js); while they're off the report reads no device hashes, whatever this flag's state."
 }

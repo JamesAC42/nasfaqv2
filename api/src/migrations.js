@@ -2268,7 +2268,8 @@ async function applySchema(pool) {
   await pool.query(`ALTER TABLE market.market_assets ADD COLUMN IF NOT EXISTS supply_holds JSONB NOT NULL DEFAULT '[]'::jsonb`);
 
   // Device ids for linking alts (services/deviceId.js; read by services/altWatch.js): the hash of the
-  // nasfaq_device cookie the account signed up from, and the one each session last used.
+  // nasfaq_device cookie the account signed up from, and the one each session last used. They stay
+  // empty until DEVICE_COOKIE is on.
   await pool.query(`ALTER TABLE market.users ADD COLUMN IF NOT EXISTS signup_device_hash TEXT NULL`);
   await pool.query(`ALTER TABLE market.user_sessions ADD COLUMN IF NOT EXISTS last_device_hash TEXT NULL`);
   await pool.query(`CREATE INDEX IF NOT EXISTS market_users_signup_device_hash_idx ON market.users (signup_device_hash) WHERE signup_device_hash IS NOT NULL`);

@@ -5,6 +5,8 @@
 // so no single coincidence makes a group:
 // - place: they shared an IP address (ipHash.js) or a device id (deviceId.js). One kind, not two: a
 //   family computer gives both and nothing else. A shared IP alone is common (homes, dorms, carriers).
+//   Device ids count only while recording is on (DEVICE_COOKIE): while it's off, the hashes already
+//   stored aren't read at all, so this is a shared IP and nothing else.
 // - orders: they ordered the same stock on the same side within 2 minutes of each other, again and
 //   again, more than 10 minutes from a tick. Everyone crowds the scarce stocks around a tick (held
 //   shares come back and the 180-share window resets), so those moments don't count.
@@ -85,19 +87,21 @@ const nextTickSql = (alias) => `((date_trunc('day', ${alias}.ts AT TIME ZONE 'Am
       - (date_trunc('day', ${alias}.ts AT TIME ZONE 'America/New_York') + interval '3 hours')) / 21600) + 1)
     * interval '6 hours') AT TIME ZONE 'America/New_York')`;
 
-const PLACE_SQL = `
+// Shared IPs, and shared device ids only when `device` is true: with it false the device columns
+// aren't in the query at all.
+const placeSql = ({ device }) => `
   WITH ip AS (
     SELECT id AS user_id, signup_ip_hash AS h FROM market.users WHERE signup_ip_hash IS NOT NULL
     UNION SELECT user_id, last_ip_hash FROM market.user_sessions WHERE last_ip_hash IS NOT NULL
-  ),
+  ),${device ? `
   dev AS (
     SELECT id AS user_id, signup_device_hash AS h FROM market.users WHERE signup_device_hash IS NOT NULL
     UNION SELECT user_id, last_device_hash FROM market.user_sessions WHERE last_device_hash IS NOT NULL
-  ),
+  ),` : ""}
   pairs AS (
-    SELECT DISTINCT a.user_id AS x, b.user_id AS y, 'ip' AS src FROM ip a JOIN ip b ON b.h = a.h AND b.user_id > a.user_id
+    SELECT DISTINCT a.user_id AS x, b.user_id AS y, 'ip' AS src FROM ip a JOIN ip b ON b.h = a.h AND b.user_id > a.user_id${device ? `
     UNION
-    SELECT DISTINCT a.user_id, b.user_id, 'device' FROM dev a JOIN dev b ON b.h = a.h AND b.user_id > a.user_id
+    SELECT DISTINCT a.user_id, b.user_id, 'device' FROM dev a JOIN dev b ON b.h = a.h AND b.user_id > a.user_id` : ""}
   )
   SELECT x, y, bool_or(src = 'ip') AS ip, bool_or(src = 'device') AS device FROM pairs GROUP BY x, y
 `;
@@ -273,10 +277,13 @@ function creditEvidence(rows, rules = RULES) {
     .map(({ net_to_y: net, ...entry }) => ({ ...entry, value: round(entry.value, 2), to: net > 0 ? entry.y : net < 0 ? entry.x : null }));
 }
 
-/** Every piece of evidence for the last `days` days: [{ x, y, kind, value, ...details }], x < y. */
-async function gatherEvidence(db, { days }) {
+/**
+ * Every piece of evidence for the last `days` days: [{ x, y, kind, value, ...details }], x < y.
+ * `device` says whether to read device ids (off: shared IPs are the only place evidence).
+ */
+async function gatherEvidence(db, { days, device = deviceRecordingEnabled() }) {
   // One after another: on a single client (altWatch's read-only transaction) pg would queue them anyway.
-  const place = (await db.query(PLACE_SQL)).rows;
+  const place = (await db.query(placeSql({ device }))).rows;
   const orders = (await db.query(ORDERS_SQL, [days])).rows;
   const handoffs = (await db.query(HANDOFF_SQL, [days])).rows;
   const sessions = (await db.query(SESSIONS_SQL, [days])).rows;
@@ -457,12 +464,15 @@ const CACHE_MS = 60_000;
 
 /**
  * The page's data: { days, generated_at, ip_linking, device_linking, ip_accounts, device_accounts,
- * rules, groups, leads }, each group or lead with its accounts spelled out. Cached for a minute per
- * window; `fresh` skips the cache.
+ * rules, groups, leads }, each group or lead with its accounts spelled out. While device recording is
+ * off, device_linking is false, device_accounts is null and no device hash is read. Cached for a
+ * minute per window; `fresh` skips the cache.
  */
 async function altWatch(pool, { days = 30, fresh = false } = {}) {
   const window = Math.min(90, Math.max(1, Math.floor(Number(days) || 30)));
-  const cached = cache.get(window);
+  const device = deviceRecordingEnabled();
+  const key = `${window}:${device}`;
+  const cached = cache.get(key);
   if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.value;
 
   const client = await pool.connect();
@@ -471,7 +481,7 @@ async function altWatch(pool, { days = 30, fresh = false } = {}) {
     await client.query("BEGIN READ ONLY");
     await client.query("SET LOCAL statement_timeout = '20s'");
     // The timeout covers each query.
-    const evidence = await gatherEvidence(client, { days: window });
+    const evidence = await gatherEvidence(client, { days: window, device });
     const ids = [...new Set(evidence.flatMap((item) => [item.x, item.y]))];
     const { rows: users } = await client.query(
         `SELECT u.id, u.username, u.created_at, u.email_verified, u.exchange_frozen_at, ${activeSuspensionSql("u")} AS suspended,
@@ -488,10 +498,10 @@ async function altWatch(pool, { days = 30, fresh = false } = {}) {
     const { rows: coverage } = await client.query(`
         SELECT (SELECT count(DISTINCT user_id) FROM (
                   SELECT id AS user_id FROM market.users WHERE signup_ip_hash IS NOT NULL
-                  UNION SELECT user_id FROM market.user_sessions WHERE last_ip_hash IS NOT NULL) t) AS ip_accounts,
+                  UNION SELECT user_id FROM market.user_sessions WHERE last_ip_hash IS NOT NULL) t) AS ip_accounts${device ? `,
                (SELECT count(DISTINCT user_id) FROM (
                   SELECT id AS user_id FROM market.users WHERE signup_device_hash IS NOT NULL
-                  UNION SELECT user_id FROM market.user_sessions WHERE last_device_hash IS NOT NULL) t) AS device_accounts
+                  UNION SELECT user_id FROM market.user_sessions WHERE last_device_hash IS NOT NULL) t) AS device_accounts` : ""}
       `);
     await client.query("COMMIT");
 
@@ -521,9 +531,9 @@ async function altWatch(pool, { days = 30, fresh = false } = {}) {
       days: window,
       generated_at: new Date().toISOString(),
       ip_linking: ipHashingEnabled(),
-      device_linking: deviceRecordingEnabled(),
+      device_linking: device,
       ip_accounts: num(coverage[0]?.ip_accounts),
-      device_accounts: num(coverage[0]?.device_accounts),
+      device_accounts: device ? num(coverage[0]?.device_accounts) : null,
       rules: RULES,
       groups: report.groups.map(spell),
       leads: report.leads.map(spell),
@@ -534,8 +544,8 @@ async function altWatch(pool, { days = 30, fresh = false } = {}) {
   } finally {
     client.release();
   }
-  cache.set(window, { at: Date.now(), value });
+  cache.set(key, { at: Date.now(), value });
   return value;
 }
 
-module.exports = { COMMON_DOMAINS, KINDS, RULES, altWatch, buildReport, creditEvidence, gatherEvidence };
+module.exports = { COMMON_DOMAINS, KINDS, RULES, altWatch, buildReport, creditEvidence, gatherEvidence, placeSql };

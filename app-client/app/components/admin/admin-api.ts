@@ -593,12 +593,12 @@ export type AltWatch = {
   generated_at: string;
   /** False when IP hashing is off in this environment (no IP_HASH_SALT). */
   ip_linking: boolean;
-  /** False when device ids aren't recorded (DEVICE_COOKIE=off). */
+  /** False while device ids are off (the default: DEVICE_COOKIE isn't on). Then no device id is read, even stored ones. */
   device_linking: boolean;
   /** Accounts with any IP hash recorded. */
   ip_accounts: number;
-  /** Accounts with any device id recorded. */
-  device_accounts: number;
+  /** Accounts with any device id recorded; null while device linking is off. */
+  device_accounts: number | null;
   rules: AltWatchRules;
   /** Tied by two or more different kinds of evidence, ranked best first. */
   groups: AltEntry[];
