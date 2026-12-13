@@ -161,4 +161,24 @@ test("live orders hold their cash", { skip: !databaseUrl, timeout: 180_000 }, as
   await sell(2.25);
   assert.equal((await runBatch()).filled, 2);
   assert.equal(Number((await pool.query(`SELECT quantity FROM market.portfolio_holdings WHERE user_id = $1 AND asset_id = $2`, [alice, assetId])).rows[0].quantity), 0);
+
+  // ── A buy that only partly fills gives the rest back to the allowance ──
+  // A stock with 50 shares, for less than the order asks: it fills what's for sale, and only that
+  // counts against the per-tick share limit.
+  await pool.query(`INSERT INTO yt.youtube_channels (youtube_channel_id, name_short) VALUES ('UClow', 'Low')`);
+  await pool.query(
+    `INSERT INTO market.market_assets (youtube_channel_id, symbol, display_name, status, max_supply, circulating_supply, treasury_supply, liquidity_depth, spread_bps, current_fair_value, current_fair_value_raw, current_mid_price)
+     VALUES ('UClow', 'LOW', 'Low', 'active', 50, 0, 50, 1000000000, 100, 1, 1, 1)`
+  );
+  const usedBefore = (await trading.getLiveOrderAllowance(pool, { userId: alice })).used;
+  const big = await trading.submitLiveOrder(pool, { userId: alice, symbol: "LOW", side: "buy", quantity: 80 });
+  assert.equal((await trading.getLiveOrderAllowance(pool, { userId: alice })).used, usedBefore + 80, "a queued order holds all it asked for");
+  assert.equal((await runBatch()).filled, 1);
+  const partial = (await pool.query(`SELECT status, requested_quantity, filled_quantity FROM market.trade_orders WHERE id = $1`, [big.order_id])).rows[0];
+  assert.equal(partial.status, "filled");
+  const got = Number(partial.filled_quantity);
+  assert.ok(got > 0 && got < 80, `it filled only part of the order (${got} of 80)`);
+  allowance = await trading.getLiveOrderAllowance(pool, { userId: alice });
+  assert.equal(allowance.used, usedBefore + Math.ceil(got), "only the shares it got count");
+  assert.equal(allowance.limit, allowance.used + allowance.remaining);
 });

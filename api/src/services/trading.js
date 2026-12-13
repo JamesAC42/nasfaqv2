@@ -1041,9 +1041,15 @@ async function sumLiveOrderSharesForTick(client, { userId, executeAfter }) {
 }
 
 async function sumLiveOrderSharesForInterval(client, { userId, marketDate, intervalKey }) {
+  // A pending order holds everything it asked for. A filled order counts only what filled: one for
+  // 110 that got 81 because the stock ran out gives the other 29 back. Rounded up, so a fractional
+  // fill never leaves a fractional allowance.
   const { rows } = await client.query(
     `
-    SELECT COALESCE(SUM(requested_quantity), 0) AS share_count
+    SELECT COALESCE(SUM(
+      CASE WHEN status = 'filled' THEN LEAST(requested_quantity, CEIL(COALESCE(filled_quantity, requested_quantity)))
+      ELSE requested_quantity END
+    ), 0) AS share_count
     FROM market.trade_orders
     WHERE user_id = $1
       AND order_type = 'live_market'
@@ -1058,8 +1064,8 @@ async function sumLiveOrderSharesForInterval(client, { userId, marketDate, inter
 
 /**
  * A player's share allowance for the current tick window, across all stocks: what their next order
- * can still use. Counts the orders submitLiveOrder counts (pending and filled; cancelled and rejected
- * ones give their shares back), so the two never disagree.
+ * can still use. Counts the orders submitLiveOrder counts (pending ones in full, filled ones by what
+ * filled; cancelled and rejected ones give their shares back), so the two never disagree.
  */
 async function getLiveOrderAllowance(pool, { userId, now = new Date() }) {
   const status = await marketState.getMarketStatus(pool);

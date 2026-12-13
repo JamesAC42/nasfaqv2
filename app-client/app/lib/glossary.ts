@@ -17,7 +17,7 @@ export const GLOSSARY: ReadonlyArray<GlossaryEntry> = [
   {
     key: "share-limit",
     term: "Share limit",
-    def: "Between one tick and the next, your orders can ask for only so many shares: buys and sells, every stock together. The order ticket shows how many you have left. Cancelled or turned-down orders give theirs back, and it all resets at the next tick.",
+    def: "Between one tick and the next, your orders can ask for only so many shares: buys and sells, every stock together. The order ticket shows how many you have left. Cancelled or turned-down orders give theirs back, an order that only partly fills gives back the rest, and it all resets at the next tick.",
   },
   { key: "mark", term: "Mark", def: "A day's fair value, the target its four ticks pulled toward, shown once the last of them has landed. The dashed line on charts. Today's stays hidden until then." },
   { key: "settlement", term: "Settlement", def: "The 09:00 ET daily run that reprices every fair value from YouTube and sets the day's four tick strengths. Trading pauses while it runs." },
