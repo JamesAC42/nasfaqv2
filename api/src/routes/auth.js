@@ -94,7 +94,7 @@ router.post("/register", rateLimit(byIp("register", 10, 3600)), async (req, res,
       // eslint-disable-next-line no-console
       console.error("referral sign-up record failed:", error?.message || error);
     });
-    res.append("Set-Cookie", session.cookie);
+    res.setHeader("Set-Cookie", session.cookie);
     if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.status(201).json({ user });
   } catch (e) {
@@ -132,7 +132,7 @@ router.post("/login", rateLimit(byIp("login", 30, 300)), async (req, res, next) 
       deviceHash: device.hash,
     });
     if (loginName) await clear(req.ctx.redis, LOGIN_FAILURES.name, loginName, LOGIN_FAILURES);
-    res.append("Set-Cookie", result.session.cookie);
+    res.setHeader("Set-Cookie", result.session.cookie);
     if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.json({ user: result.user });
   } catch (e) {
@@ -171,7 +171,7 @@ router.post("/reset-password", rateLimit(byIp("reset", 20, 3600)), async (req, r
   try {
     const device = pendingDevice(req);
     const result = await auth.resetPassword(req.ctx.pool, { token: req.body?.token, password: req.body?.password, ipHash: requestIpHash(req), deviceHash: device.hash });
-    res.append("Set-Cookie", result.session.cookie);
+    res.setHeader("Set-Cookie", result.session.cookie);
     if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.json({ user: result.user });
   } catch (e) {
@@ -228,7 +228,7 @@ router.post("/logout", async (req, res, next) => {
     const token = auth.getSessionTokenFromRequest(req);
     await auth.revokeSession(req.ctx.pool, token);
     // The device cookie stays: it outlives sign-outs, which is how it links accounts used in turn.
-    res.append("Set-Cookie", auth.buildExpiredSessionCookie());
+    res.setHeader("Set-Cookie", auth.buildExpiredSessionCookie());
     res.json({ ok: true });
   } catch (e) {
     next(e);
@@ -242,7 +242,7 @@ router.post("/sign-out-everywhere", rateLimit(byUser("sign-out-everywhere", 5, 9
     if (!req.ctx.user) return res.status(401).json({ error: "unauthenticated" });
     const session = await auth.signOutEverywhere(req.ctx.pool, req.ctx.user.id, { ipHash: requestIpHash(req), deviceHash: pendingDevice(req).hash });
     await auth.announceSessionsRevoked(req.ctx.redis, req.ctx.user.id);
-    res.append("Set-Cookie", session.cookie);
+    res.setHeader("Set-Cookie", session.cookie);
     res.json({ ok: true });
   } catch (e) {
     next(e);
@@ -260,7 +260,7 @@ router.post("/change-password", rateLimit(byUser("change-password", 5, 900)), as
       deviceHash: pendingDevice(req).hash,
     });
     await auth.announceSessionsRevoked(req.ctx.redis, req.ctx.user.id);
-    res.append("Set-Cookie", session.cookie);
+    res.setHeader("Set-Cookie", session.cookie);
     res.json({ ok: true });
   } catch (e) {
     if (e?.code === "invalid_password") return res.status(400).json({ error: "invalid_password" });
