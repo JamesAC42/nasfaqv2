@@ -13,7 +13,9 @@
 //   bought then, and when much of the seller's selling went to that buyer, so a busy trader who buys
 //   at every tick doesn't collect hand-offs from everyone.
 // - sessions: they signed in within 5 minutes of each other, again and again (switching accounts).
-// - lookalike: the same username stem, the same inbox name at the same email domain, or a rare domain.
+// - lookalike: the same username stem, or the same inbox name at the same email domain. A rare email
+//   domain shared with nothing else is only a detail: a school or a small provider gives one to everyone
+//   on its network, so with a shared IP it would just be a shared IP twice.
 // - credit: Credit moved between them in the side modes: card exchange sales and direct trades, staked
 //   duels (forfeits count), or opposite bets in the same prediction pools.
 //
@@ -307,6 +309,7 @@ async function gatherEvidence(db, { days }) {
   evidence.push(...handoffPairs.values());
   for (const row of sessions) evidence.push({ x: Number(row.x), y: Number(row.y), kind: "sessions", value: 0, times: num(row.times), median_gap_s: round(row.median_gap_s) });
   for (const row of lookalike) {
+    if (!row.name && !row.inbox) continue; // a shared uncommon domain alone isn't evidence (see the top)
     evidence.push({ x: Number(row.x), y: Number(row.y), kind: "lookalike", value: 0, name: Boolean(row.name), inbox: Boolean(row.inbox), domain: Boolean(row.domain), minutes_apart: num(row.minutes_apart) });
   }
   evidence.push(...creditEvidence(credit));

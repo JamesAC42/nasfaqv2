@@ -222,8 +222,7 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
   }
 
   // Plain, distinct names at a big provider, so no two accounts look alike unless a scenario says so.
-  const addUser = async (username, { isAdmin = false, ip = null, device = null, ageDays = 40 } = {}) => {
-    const email = `${username}@gmail.com`;
+  const addUser = async (username, { isAdmin = false, ip = null, device = null, ageDays = 40, email = `${username}@gmail.com` } = {}) => {
     const { rows } = await pool.query(
       `INSERT INTO market.users (username, username_normalized, email, email_normalized, email_verified, password_hash, password_salt, password_params_json, is_admin, created_at, signup_ip_hash, signup_device_hash)
        VALUES ($1, lower($1), $2, $2, true, 'x', 'x', '{}', $3, now() - make_interval(days => $4), $5, $6) RETURNING id`,
@@ -303,6 +302,13 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
   // 7. Look-alike names and inboxes, nothing else. A lead.
   const alike = [await addUser("maplefan1"), await addUser("maplefan2")];
 
+  // 9. Two students: the school's network and the school's email domain, nothing else. That's a shared
+  // IP twice, not two kinds of evidence. Nothing.
+  const campus = [
+    await addUser("sparrow", { ip: "192.0.2.50", email: "sparrow@campus-mail.example" }),
+    await addUser("heron", { ip: "192.0.2.50", email: "heron@campus-mail.example" }),
+  ];
+
   // 8. Credit only: four card sales at 2,500. A lead worth 10,000.
   const payer = await addUser("thimble");
   const payee = await addUser("brook");
@@ -336,8 +342,8 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     assert.equal(report.leads[2].links.every((link) => link.evidence.orders.strong), true);
 
     const named = new Set([...report.groups, ...report.leads].flatMap(idsOf));
-    for (const id of [...crowd, ...home, seller, busy]) assert.equal(named.has(id), false, `account ${id} isn't flagged`);
-    assert.equal(report.ip_accounts, 2);
+    for (const id of [...crowd, ...home, ...campus, seller, busy]) assert.equal(named.has(id), false, `account ${id} isn't flagged`);
+    assert.equal(report.ip_accounts, 4);
     assert.equal(report.device_accounts, 2);
   });
 
@@ -418,6 +424,15 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     const signedOut = await call("GET", "/api/auth/me");
     assert.equal(signedOut.status, 401);
     assert.deepEqual(signedOut.cookies, [], "signed-out visitors never get one");
+  });
+
+  await t.test("a session that was already open picks up the device id with its next last-seen write", async () => {
+    const id = await addUser("lindenwood");
+    const session = await auth.createSession(pool, id);
+    const device = "bbbbbbbbbbbbbbbbbbbbbb";
+    assert.equal((await call("GET", "/api/auth/me", { cookie: `nasfaq_session=${session.token}; nasfaq_device=${device}` })).status, 200);
+    const { rows } = await pool.query(`SELECT last_device_hash FROM market.user_sessions WHERE user_id = $1`, [id]);
+    assert.deepEqual(rows.map((row) => row.last_device_hash), [hashDevice(device)]);
   });
 
   await t.test("DEVICE_COOKIE=off sets and records nothing", async () => {
