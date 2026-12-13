@@ -357,7 +357,7 @@ export function AdminAltWatch() {
             never listed: homes, schools and phone networks share them. Each user’s page shows those.
           </dd>
           <dt>{KIND_LABEL.lookalike}</dt>
-          <dd>The same username stem, the same inbox name at the same email domain, or the same uncommon email domain.</dd>
+          <dd>The same username stem, or the same inbox name at the same email domain. A shared uncommon domain alone doesn’t count: a school or small provider gives everyone the same one.</dd>
         </dl>
         <p className={styles.note}>
           Two different kinds make a group; one kind alone is a lead. Holdings never link anyone, since several big holders of a full stock is normal: they show what a group could do
