@@ -11,6 +11,7 @@ import { HoverSpark } from "@/app/components/common/hover-spark";
 import { apiFetch } from "@/app/lib/api";
 import { useFeature } from "@/app/lib/features";
 import { supplyNow } from "@/app/lib/supply-hold";
+import { useQueuedBuys } from "@/app/lib/queued-buys";
 import { useTimeFormat } from "@/app/lib/use-display-time";
 import { useNowEvery } from "@/app/lib/use-now";
 import { HideComment, hiddenCommentStyle } from "@/app/components/common/hide-comment";
@@ -49,11 +50,15 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
   // them back on sale here when that tick comes.
   const holdOn = useFeature("supply-hold");
   const tf = useTimeFormat();
-  const live = supplyNow(asset, useNowEvery(60_000));
+  const now = useNowEvery(60_000);
+  const live = supplyNow(asset, now);
   const forSale = live.forSale ?? Math.max(0, max - circulating - buffer);
   const soldOut = live.soldOut;
   const backAt = live.backAt !== null ? new Date(live.backAt) : null;
   const buyback = asset.trading_state === "buyback" ? asset.buyback ?? null : null;
+  // Buys waiting for the next batch: they take what's for sale first, oldest first.
+  const queued = useQueuedBuys(buyback ? null : asset.symbol);
+  const queuedShares = queued && !soldOut ? Math.min(queued.shares, forSale) : 0;
 
   return (
     <section className={styles.sec} id="s-holders">
@@ -113,11 +118,14 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
             className={styles.supplyBar}
             data-state={buyback ? "buyback" : soldOut ? "soldout" : undefined}
             role="img"
-            aria-label={`${Math.round(circulating)} held of ${Math.round(max)} max shares, ${Math.floor(forSale)} for sale${live.heldBack > 0 ? `, ${Math.floor(live.heldBack)} back at the next tick` : ""}`}
+            aria-label={`${Math.round(circulating)} held of ${Math.round(max)} max shares, ${Math.floor(forSale)} for sale${queuedShares >= 1 ? `, ${Math.floor(queued?.shares ?? 0)} queued to buy` : ""}${live.heldBack > 0 ? `, ${Math.floor(live.heldBack)} back at the next tick` : ""}`}
           >
             <i style={{ width: `${max ? Math.min(100, (circulating / max) * 100) : 0}%` }} />
             {live.heldBack > 0 && max ? (
               <b style={{ left: `${Math.min(100, (circulating / max) * 100)}%`, width: `${Math.max(0, Math.min(live.heldBack / max, 1 - circulating / max)) * 100}%` }} />
+            ) : null}
+            {queuedShares >= 1 && max ? (
+              <u style={{ left: `${Math.min(100, ((circulating + live.heldBack) / max) * 100)}%`, width: `${Math.min(queuedShares / max, Math.max(0, 1 - (circulating + live.heldBack) / max)) * 100}%` }} />
             ) : null}
             <s style={{ width: `${max ? Math.min(100, (buffer / max) * 100) : 0}%` }} />
           </div>
@@ -131,6 +139,17 @@ export function HoldersSection({ asset }: { asset: MarketAsset }) {
               <Term k={soldOut ? "sold-out" : "treasury"}>For sale</Term>
             </dt>
             <dd className={soldOut || buyback ? styles.down : undefined}>{buyback ? "frozen" : soldOut ? "sold out" : Math.floor(forSale).toLocaleString("en-US")}</dd>
+            {queued && queued.shares >= 1 && !soldOut ? (
+              <>
+                <dt>
+                  <Term k="queued-buys">Queued to buy</Term>
+                </dt>
+                <dd className={styles.queued}>
+                  {Math.floor(queued.shares).toLocaleString("en-US")}
+                  {queued.batchAt !== null && queued.batchAt > now ? ` at ${tf.clock(new Date(queued.batchAt))}` : ""}
+                </dd>
+              </>
+            ) : null}
             {live.heldBack > 0 && backAt ? (
               <>
                 <dt>
