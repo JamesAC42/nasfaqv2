@@ -19,6 +19,7 @@ import { buildTradeConfirmation, getTradeFailureNotice, type TradeConfirmation, 
 import { BIG_ORDER_SLIP, FEE_RATE, fillPrice, maxBuyShares, maxSellShares, orderTotals, saleFeeShares, slippageFraction, stepShares } from "@/app/lib/trade-estimate.mjs";
 import { useFeature } from "@/app/lib/features";
 import { supplyNow, type SupplyNow } from "@/app/lib/supply-hold";
+import { useQueuedBuys } from "@/app/lib/queued-buys";
 import type { MarketAsset } from "@/app/lib/types";
 import { useNowEvery } from "@/app/lib/use-now";
 import { useAuth } from "@/app/providers/auth-provider";
@@ -147,10 +148,14 @@ function BuybackNote({ asset, held, yours }: { asset: MarketAsset; held: number;
   );
 }
 
-/** What the order runs into on the supply side: sold out, the last shares, shares back at the next tick, or a buyback. */
+/**
+ * What the order runs into on the supply side: sold out, the last shares, buys queued ahead of it,
+ * shares back at the next tick, or a buyback.
+ */
 function SupplyNote({ asset, live, side, qty, held, yours }: { asset: MarketAsset; live: SupplyNow; side: TradeSide; qty: number; held: number; yours: number }) {
   const spotlight = useBuybackSpotlight();
   const tf = useTimeFormat();
+  const queued = useQueuedBuys(side === "buy" && asset.trading_state !== "buyback" ? asset.symbol : null);
   const forSale = live.forSale;
   const max = asset.max_supply ?? null;
   if (spotlight && asset.trading_state === "buyback" && asset.buyback) return <BuybackNote asset={asset} held={held} yours={yours} />;
@@ -190,11 +195,25 @@ function SupplyNote({ asset, live, side, qty, held, yours }: { asset: MarketAsse
     );
   }
   const low = max !== null && max > 0 ? forSale / max < 0.1 : false;
-  if (!low && qty <= forSale) return null;
+  // Batches fill oldest order first, so buys already queued take what's for sale before this one.
+  const ahead = queued ? Math.floor(queued.shares) : 0;
+  const open = Math.max(0, Math.floor(forSale) - ahead);
+  if (!low && qty <= open) return null;
   return (
     <p className={styles.supplyNote} data-tone="low">
       <b>{Math.floor(forSale).toLocaleString("en-US")}</b> <Term k="max-supply">shares left for sale</Term>
-      {qty > forSale ? ". Your batch fills what's left when it runs." : "."}
+      {ahead >= 1 ? (
+        <>
+          , <b>{ahead.toLocaleString("en-US")}</b> already <Term k="queued-buys">queued to buy</Term> ahead of you
+        </>
+      ) : null}
+      {qty <= open
+        ? "."
+        : ahead < 1
+          ? ". Your batch fills what's left when it runs."
+          : open >= 1
+            ? `. Orders fill first come, first served, so yours would get about ${open.toLocaleString("en-US")}.`
+            : ". Orders fill first come, first served, so yours may get none."}
       {back ? (
         <>
           {" "}

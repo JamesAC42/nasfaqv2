@@ -148,8 +148,8 @@ export function MarketSection() {
             k: "supply",
             title: "Shares can sell out",
             body: supplyHold
-              ? "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker; selling gives them back, and they go on sale again at the next tick. When nothing's left for sale, buys are turned down until sold shares come back at a tick or Saturday's review raises the max."
-              : "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker, selling gives them back. When nothing's left for sale, buys are turned down until someone sells or Saturday's review raises the max.",
+              ? "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker; selling gives them back, and they go on sale again at the next tick. When nothing's left for sale, buys are turned down until sold shares come back at a tick or Saturday's review raises the max. A batch fills buys first come, first served, and stock pages show how many shares are already queued to buy."
+              : "Each talent has max shares, reset every Saturday from their subscriber count. Buying takes shares from the broker, selling gives them back. When nothing's left for sale, buys are turned down until someone sells or Saturday's review raises the max. A batch fills buys first come, first served, and stock pages show how many shares are already queued to buy.",
           },
           {
             k: "score",
