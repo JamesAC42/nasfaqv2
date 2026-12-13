@@ -70,7 +70,7 @@ test("password reset against PostgreSQL", { skip: !databaseUrl }, async (t) => {
     CREATE TABLE market.profile_pictures (id bigint PRIMARY KEY, is_deleted boolean NOT NULL DEFAULT false, filename_small text, filename_large text);
     CREATE TABLE market.users (
       id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL UNIQUE, username_normalized TEXT NOT NULL UNIQUE,
-      email TEXT, email_normalized TEXT, signup_ip_hash TEXT, username_changed_at TIMESTAMPTZ,
+      email TEXT, email_normalized TEXT, signup_ip_hash TEXT, signup_device_hash TEXT, username_changed_at TIMESTAMPTZ,
       email_verified BOOLEAN NOT NULL DEFAULT false, email_verified_at TIMESTAMPTZ,
       password_hash TEXT NOT NULL, password_salt TEXT NOT NULL, password_params_json JSONB NOT NULL,
       profile_picture_id BIGINT, profile_reaction TEXT, profile_color TEXT,
@@ -86,7 +86,7 @@ test("password reset against PostgreSQL", { skip: !databaseUrl }, async (t) => {
     CREATE TABLE market.user_sessions (
       id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES market.users(id) ON DELETE CASCADE,
       session_token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ip_hash TEXT
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_ip_hash TEXT, last_device_hash TEXT
     );
     CREATE TABLE market.user_email_verification_tokens (
       id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES market.users(id) ON DELETE CASCADE, email TEXT NOT NULL,

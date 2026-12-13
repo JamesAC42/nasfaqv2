@@ -3,6 +3,7 @@ const auth = require("../services/auth");
 const firstDays = require("../services/firstDays");
 const notificationSettings = require("../services/notificationSettings");
 const { requestIpHash } = require("../services/ipHash");
+const { ensureDevice, pendingDevice } = require("../services/deviceId");
 const referrals = require("../services/referrals");
 const { verifyTurnstile } = require("../services/turnstile");
 
@@ -22,6 +23,10 @@ router.get("/me", async (req, res) => {
     return res.status(401).json({ error: "unauthenticated" });
   }
 
+  // Every page load asks this, so it's where a signed-in browser without a device id gets one, once
+  // DEVICE_COOKIE is on (services/deviceId.js). Never cached: the cookie is this browser's alone.
+  res.set("Cache-Control", "private, no-store");
+  ensureDevice(req, res);
   res.json({
     user: {
       // A BIGINT, which pg returns as a string. The client's ids are all numbers (see publicUser).
@@ -74,19 +79,23 @@ router.post("/register", rateLimit(byIp("register", 10, 3600)), async (req, res,
       return res.status(400).json({ error: "invalid_ogey" });
     }
     const ipHash = requestIpHash(req);
+    // The browser's device id (services/deviceId.js), recorded with the account and its session.
+    const device = pendingDevice(req);
     const user = await auth.createUser(req.ctx.pool, {
       username: req.body?.username,
       email: req.body?.email,
       password: req.body?.password,
       ipHash,
+      deviceHash: device.hash,
     });
-    const session = await auth.createSession(req.ctx.pool, user.id, { ipHash });
+    const session = await auth.createSession(req.ctx.pool, user.id, { ipHash, deviceHash: device.hash });
     // Whose link they came through, or the source tag (?ref=...), kept by the browser. Never stops the sign-up.
     await referrals.recordSignup(req.ctx.pool, { userId: user.id, refs: req.body?.refs }).catch((error) => {
       // eslint-disable-next-line no-console
       console.error("referral sign-up record failed:", error?.message || error);
     });
     res.setHeader("Set-Cookie", session.cookie);
+    if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.status(201).json({ user });
   } catch (e) {
     if (e?.code === "invalid_username") return res.status(400).json({ error: "invalid_username" });
@@ -115,13 +124,16 @@ router.post("/login", rateLimit(byIp("login", 30, 300)), async (req, res, next) 
       const failures = await peek(req.ctx.redis, LOGIN_FAILURES.name, loginName, LOGIN_FAILURES);
       if (failures.count >= LOGIN_FAILURES.limit) return tooMany(res, failures.retryAfter);
     }
+    const device = pendingDevice(req);
     const result = await auth.loginWithPassword(req.ctx.pool, {
       username: req.body?.username,
       password: req.body?.password,
       ipHash: requestIpHash(req),
+      deviceHash: device.hash,
     });
     if (loginName) await clear(req.ctx.redis, LOGIN_FAILURES.name, loginName, LOGIN_FAILURES);
     res.setHeader("Set-Cookie", result.session.cookie);
+    if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.json({ user: result.user });
   } catch (e) {
     if (e?.code === "invalid_username") return res.status(400).json({ error: "invalid_username" });
@@ -213,6 +225,7 @@ router.post("/logout", async (req, res, next) => {
     }
     const token = auth.getSessionTokenFromRequest(req);
     await auth.revokeSession(req.ctx.pool, token);
+    // The device cookie stays: it outlives sign-outs, which is how it links accounts used in turn.
     res.setHeader("Set-Cookie", auth.buildExpiredSessionCookie());
     res.json({ ok: true });
   } catch (e) {
@@ -225,7 +238,7 @@ router.post("/logout", async (req, res, next) => {
 router.post("/sign-out-everywhere", rateLimit(byUser("sign-out-everywhere", 5, 900)), async (req, res, next) => {
   try {
     if (!req.ctx.user) return res.status(401).json({ error: "unauthenticated" });
-    const session = await auth.signOutEverywhere(req.ctx.pool, req.ctx.user.id, { ipHash: requestIpHash(req) });
+    const session = await auth.signOutEverywhere(req.ctx.pool, req.ctx.user.id, { ipHash: requestIpHash(req), deviceHash: pendingDevice(req).hash });
     await auth.announceSessionsRevoked(req.ctx.redis, req.ctx.user.id);
     res.setHeader("Set-Cookie", session.cookie);
     res.json({ ok: true });
@@ -242,6 +255,7 @@ router.post("/change-password", rateLimit(byUser("change-password", 5, 900)), as
       currentPassword: req.body?.current_password,
       newPassword: req.body?.new_password,
       ipHash: requestIpHash(req),
+      deviceHash: pendingDevice(req).hash,
     });
     await auth.announceSessionsRevoked(req.ctx.redis, req.ctx.user.id);
     res.setHeader("Set-Cookie", session.cookie);

@@ -189,7 +189,7 @@ test("/admin/users end to end", { skip: !databaseUrl, timeout: 180_000 }, async 
   /** Nothing an admin reads carries a hash, a token, session data or a whole address. */
   const assertNoSecrets = (body, addresses = []) => {
     const text = JSON.stringify(body);
-    for (const secret of [PASSWORD_HASH, PASSWORD_SALT, "password_hash", "password_salt", "password_params", "session_token", "token_hash", "last_ip_hash", "signup_ip_hash", "email_normalized", ...addresses]) {
+    for (const secret of [PASSWORD_HASH, PASSWORD_SALT, "password_hash", "password_salt", "password_params", "session_token", "token_hash", "last_ip_hash", "signup_ip_hash", "last_device_hash", "signup_device_hash", "email_normalized", ...addresses]) {
       assert.ok(!text.includes(secret), `leaked ${secret}`);
     }
   };

@@ -585,6 +585,7 @@ export function AdminHub() {
   const access = useAdminAccess();
   const { user } = useAuth();
   const mahjongOn = useFeature("mahjong");
+  const altWatch = useFeature("alt-watch");
   const now = useNow(1000);
   const [stats, setStats] = useState<Loaded<AdminOverviewStats>>(empty);
   const [status, setStatus] = useState<Loaded<Partial<MarketStatus>>>(empty);
@@ -662,6 +663,7 @@ export function AdminHub() {
     { href: "/admin/mahjong-feedback", label: "Mahjong feedback", line: "Notes players send from the mahjong beta, newest first.", show: isAdmin && mahjongOn },
     { href: "/admin/announcements", label: "Announcements", line: "Popups visitors see once: write, schedule and retire them.", show: isAdmin },
     { href: "/admin/exchange", label: "Exchange review", line: "Lopsided card sales and trades involving new accounts.", show: isAdmin },
+    { href: "/admin/alt-watch", label: "Alt watch", line: "Accounts that look like one player, ranked by value moved between them.", show: isAdmin && altWatch },
     { href: "/admin/analytics", label: "Analytics", line: "Sign-ups, active players, retention, referrals and visitors from our own data, plus Umami for both sites.", show: isAdmin },
   ].filter((tool) => tool.show);
 
