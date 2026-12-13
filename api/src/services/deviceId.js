@@ -5,12 +5,12 @@
 // (ipHash.js) can't see past.
 //
 // Only signed-in browsers get one, and only from /api/auth routes, which are never cached: sign-up,
-// sign-in and GET /api/auth/me (every page load) set it when it's missing. A password reset records
-// the id the browser already has and sets none (the next /me does). A failed sign-in sets nothing,
-// and signed-out visitors never get a cookie (the visit counter promises that). The database keeps a
-// hash of it: market.users.signup_device_hash, and each session's last_device_hash (written with
-// last_seen_at), next to last_ip_hash. It survives signing out, which is how it links accounts used
-// one after another in the same browser.
+// sign-in and GET /api/auth/me (every page load) set it when it's missing. A password reset neither
+// sets nor records one: its new session picks the id up at its first last-seen write, as any open
+// session does. A failed sign-in sets nothing, and signed-out visitors never get a cookie (the visit
+// counter promises that). The database keeps a hash of it: market.users.signup_device_hash, and each
+// session's last_device_hash (written with last_seen_at), next to last_ip_hash. It survives signing
+// out, which is how it links accounts used one after another in the same browser.
 //
 // Off unless DEVICE_COOKIE is on (or true, 1, yes): until then nothing here sets a cookie or records a
 // hash, and Alt watch doesn't read the hashes already stored. Turning it on waits for a retention

@@ -449,7 +449,7 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     assert.deepEqual(rows.map((row) => row.last_device_hash), [hashDevice(device), hashDevice(device)]);
   });
 
-  await t.test("a password reset records the device id the browser has, and sets none", async () => {
+  await t.test("a password reset sets no device cookie; its session picks the id up at the next /me", async () => {
     const savedBase = process.env.PUBLIC_APP_BASE_URL;
     process.env.PUBLIC_APP_BASE_URL = "https://holo.example";
     try {
@@ -470,10 +470,16 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
       const withoutId = await reset();
       assert.equal(withoutId.status, 200);
       assert.deepEqual(withoutId.cookies.map((cookie) => cookie.split("=")[0]), ["nasfaq_session"], "no device cookie: the next /me sets it");
-      const { rows } = await pool.query(
-        `SELECT s.last_device_hash FROM market.user_sessions s JOIN market.users u ON u.id = s.user_id WHERE u.username = 'Forgetful' ORDER BY s.id DESC LIMIT 2`
-      );
-      assert.deepEqual(rows.map((row) => row.last_device_hash), [null, hashDevice(device)]);
+      const hashes = async () =>
+        (
+          await pool.query(
+            `SELECT s.last_device_hash FROM market.user_sessions s JOIN market.users u ON u.id = s.user_id WHERE u.username = 'Forgetful' ORDER BY s.id DESC LIMIT 2`
+          )
+        ).rows.map((row) => row.last_device_hash);
+      assert.deepEqual(await hashes(), [null, null], "a reset records no device hash");
+      // The first page load after a reset records the id the browser has.
+      assert.equal((await call("GET", "/api/auth/me", { cookie: `${withoutId.cookies[0]}; nasfaq_device=${device}` })).status, 200);
+      assert.deepEqual(await hashes(), [hashDevice(device), null]);
     } finally {
       if (savedBase === undefined) delete process.env.PUBLIC_APP_BASE_URL;
       else process.env.PUBLIC_APP_BASE_URL = savedBase;
