@@ -449,6 +449,37 @@ test("alt watch and device ids end to end", { skip: !databaseUrl, timeout: 240_0
     assert.deepEqual(rows.map((row) => row.last_device_hash), [hashDevice(device), hashDevice(device)]);
   });
 
+  await t.test("a password reset records the device id the browser has, and sets none", async () => {
+    const savedBase = process.env.PUBLIC_APP_BASE_URL;
+    process.env.PUBLIC_APP_BASE_URL = "https://holo.example";
+    try {
+      await register("Forgetful");
+      const sent = [];
+      const send = async (message) => (sent.push(message), "sent");
+      const reset = async (cookie) => {
+        // One link a minute per account: clear the last one to ask again.
+        await pool.query(`DELETE FROM market.user_password_reset_tokens WHERE user_id = (SELECT id FROM market.users WHERE username = 'Forgetful')`);
+        assert.equal(await auth.requestPasswordReset(pool, "Forgetful", { send }), "sent");
+        const token = new URL(sent.at(-1).text.match(/https:\S+/)[0]).searchParams.get("token");
+        return call("POST", "/api/auth/reset-password", { body: { token, password: "a brand new password" }, cookie });
+      };
+      const device = "dddddddddddddddddddddd";
+      const withId = await reset(`nasfaq_device=${device}`);
+      assert.equal(withId.status, 200);
+      assert.deepEqual(withId.cookies.map((cookie) => cookie.split("=")[0]), ["nasfaq_session"]);
+      const withoutId = await reset();
+      assert.equal(withoutId.status, 200);
+      assert.deepEqual(withoutId.cookies.map((cookie) => cookie.split("=")[0]), ["nasfaq_session"], "no device cookie: the next /me sets it");
+      const { rows } = await pool.query(
+        `SELECT s.last_device_hash FROM market.user_sessions s JOIN market.users u ON u.id = s.user_id WHERE u.username = 'Forgetful' ORDER BY s.id DESC LIMIT 2`
+      );
+      assert.deepEqual(rows.map((row) => row.last_device_hash), [null, hashDevice(device)]);
+    } finally {
+      if (savedBase === undefined) delete process.env.PUBLIC_APP_BASE_URL;
+      else process.env.PUBLIC_APP_BASE_URL = savedBase;
+    }
+  });
+
   await t.test("a signed-in browser without one gets it from /api/auth/me, never cached", async () => {
     const me = await call("GET", "/api/auth/me", { cookie: player });
     assert.equal(me.status, 200);

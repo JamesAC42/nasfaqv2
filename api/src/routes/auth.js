@@ -3,7 +3,7 @@ const auth = require("../services/auth");
 const firstDays = require("../services/firstDays");
 const notificationSettings = require("../services/notificationSettings");
 const { requestIpHash } = require("../services/ipHash");
-const { ensureDevice, pendingDevice } = require("../services/deviceId");
+const { ensureDevice, pendingDevice, requestDeviceHash } = require("../services/deviceId");
 const referrals = require("../services/referrals");
 const { verifyTurnstile } = require("../services/turnstile");
 
@@ -169,10 +169,10 @@ router.post("/forgot-password", forgotLimit, async (req, res, next) => {
 
 router.post("/reset-password", rateLimit(byIp("reset", 20, 3600)), async (req, res, next) => {
   try {
-    const device = pendingDevice(req);
-    const result = await auth.resetPassword(req.ctx.pool, { token: req.body?.token, password: req.body?.password, ipHash: requestIpHash(req), deviceHash: device.hash });
+    // Records the device id the browser already has, and sets none: one without gets it from the
+    // next GET /api/auth/me.
+    const result = await auth.resetPassword(req.ctx.pool, { token: req.body?.token, password: req.body?.password, ipHash: requestIpHash(req), deviceHash: requestDeviceHash(req) });
     res.setHeader("Set-Cookie", result.session.cookie);
-    if (device.cookie) res.append("Set-Cookie", device.cookie);
     res.json({ user: result.user });
   } catch (e) {
     if (e?.code === "invalid_password") return res.status(400).json({ error: "invalid_password" });
