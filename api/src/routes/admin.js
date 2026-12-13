@@ -11,9 +11,12 @@
 // Announcement popups (services/announcements.js): GET and POST /announcements, PATCH and DELETE
 // /announcements/:id, POST /announcements/:id/retire and /restore.
 // The market simulator (services/marketSim.js): GET /market-sim/inputs, read-only.
+// Alt watch (services/altWatch.js): GET /alt-watch, read-only, behind the alt-watch flag.
 
 const express = require("express");
+const features = require("../features");
 const adminConsole = require("../services/adminConsole");
+const altWatch = require("../services/altWatch");
 const adminUsers = require("../services/adminUsers");
 const announcements = require("../services/announcements");
 const marketSim = require("../services/marketSim");
@@ -184,6 +187,18 @@ router.get(
     requireSiteAdmin(req);
     res.set("Cache-Control", "no-store");
     res.json(await marketSim.getInputs(req.ctx.pool, { replayDays: req.query.replay_days, profileDays: req.query.profile_days }));
+  })
+);
+
+// Accounts that look like one player, grouped by two kinds of evidence and ranked by value moved
+// between them (services/altWatch.js). ?days= (1-90, default 30); ?fresh=1 skips the minute's cache.
+router.get(
+  "/alt-watch",
+  features.requireFeature("alt-watch"),
+  handle(async (req, res) => {
+    requireSiteAdmin(req);
+    res.set("Cache-Control", "no-store");
+    res.json(await altWatch.altWatch(req.ctx.pool, { days: req.query.days, fresh: req.query.fresh === "1" }));
   })
 );
 

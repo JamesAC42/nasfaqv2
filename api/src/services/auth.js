@@ -11,6 +11,7 @@ const { appUrl, sendEmail } = require("./email");
 const { passwordResetEmail, verificationEmail } = require("./emailTemplates");
 const { canonicalEmail, isDisposableEmail } = require("./emailRules");
 const { requestIpHash } = require("./ipHash");
+const { requestDeviceHash } = require("./deviceId");
 const { maskEmail } = require("./adminConsole");
 const { inTransaction, logAction, suspensionOf } = require("./moderation");
 const { assertUsernameAllowed } = require("./nameRules");
@@ -230,9 +231,10 @@ function getSessionTokenFromRequest(req) {
  * Signs up a player. One inbox, one account: the address is also stored as its inbox sees it
  * (email_normalized, unique; emailRules.js), so Gmail dot and +tag variants are email_taken, and
  * throwaway domains are refused. The name must pass nameRules.js. `ipHash` is the sign-up
- * address's salted hash (ipHash.js), kept to link alts.
+ * address's salted hash (ipHash.js) and `deviceHash` the browser's device id hash (deviceId.js),
+ * both kept to link alts.
  */
-async function createUser(pool, { username, email, password, ipHash = null }) {
+async function createUser(pool, { username, email, password, ipHash = null, deviceHash = null }) {
   const safeUsername = validateUsername(username);
   const safeEmail = validateEmail(email);
   const safePassword = validatePassword(password);
@@ -254,6 +256,7 @@ async function createUser(pool, { username, email, password, ipHash = null }) {
         email,
         email_normalized,
         signup_ip_hash,
+        signup_device_hash,
         password_hash,
         password_salt,
         password_params_json,
@@ -262,7 +265,7 @@ async function createUser(pool, { username, email, password, ipHash = null }) {
         can_manage_assets,
         first_days_until,
         updated_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,false,false,false,now() + make_interval(days => $9::int),now())
+      ) VALUES ($1,$2,$3,$4,$5,$10,$6,$7,$8::jsonb,false,false,false,now() + make_interval(days => $9::int),now())
       RETURNING
         id,
         username,
@@ -280,7 +283,7 @@ async function createUser(pool, { username, email, password, ipHash = null }) {
         created_at,
         first_days_until
     `,
-      [safeUsername, normalized, safeEmail, canonicalEmail(safeEmail), ipHash, hashed.hash, hashed.salt, JSON.stringify(hashed.params), FIRST_DAYS]
+      [safeUsername, normalized, safeEmail, canonicalEmail(safeEmail), ipHash, hashed.hash, hashed.salt, JSON.stringify(hashed.params), FIRST_DAYS, deviceHash]
     );
     await sendVerificationEmail(pool, rows[0]);
     return publicUser(rows[0]);
@@ -482,8 +485,11 @@ async function findUserByLogin(pool, login) {
   return rows[0] || null;
 }
 
-/** A new signed-in session. `ipHash`: the salted hash of the address it starts from (ipHash.js). */
-async function createSession(pool, userId, { ipHash = null } = {}) {
+/**
+ * A new signed-in session. `ipHash`: the salted hash of the address it starts from (ipHash.js);
+ * `deviceHash`: the hash of the browser's device id (deviceId.js).
+ */
+async function createSession(pool, userId, { ipHash = null, deviceHash = null } = {}) {
   const token = generateSessionToken();
   const tokenHash = hashSessionToken(token);
   const ttlSeconds = getSessionTtlSeconds();
@@ -495,10 +501,11 @@ async function createSession(pool, userId, { ipHash = null } = {}) {
       session_token_hash,
       expires_at,
       last_seen_at,
-      last_ip_hash
-    ) VALUES ($1,$2,now() + ($3 || ' seconds')::interval, now(), $4)
+      last_ip_hash,
+      last_device_hash
+    ) VALUES ($1,$2,now() + ($3 || ' seconds')::interval, now(), $4, $5)
   `,
-    [userId, tokenHash, String(ttlSeconds), ipHash]
+    [userId, tokenHash, String(ttlSeconds), ipHash, deviceHash]
   );
 
   return {
@@ -570,7 +577,7 @@ async function getAuthenticatedUser(pool, req) {
 
   // "Last seen" (the admin console shows it) moves at most every few minutes per session and pod,
   // not on every request: that write was a Postgres UPDATE per authenticated API call. The session's
-  // last address (as its salted hash, for linking alts) goes with it.
+  // last address (as its salted hash) and device id (as its hash), for linking alts, go with it.
   const sessionKey = String(user.session_id);
   const now = Date.now();
   if ((lastSeenWrites.get(sessionKey) ?? 0) + LAST_SEEN_EVERY_MS <= now) {
@@ -580,10 +587,11 @@ async function getAuthenticatedUser(pool, req) {
       `
       UPDATE market.user_sessions
       SET last_seen_at = now(),
-          last_ip_hash = COALESCE($2, last_ip_hash)
+          last_ip_hash = COALESCE($2, last_ip_hash),
+          last_device_hash = COALESCE($3, last_device_hash)
       WHERE id = $1
     `,
-      [user.session_id, requestIpHash(req)]
+      [user.session_id, requestIpHash(req), requestDeviceHash(req)]
     );
     // Today (New York) counts as a day this player was on the site: daily and weekly actives and
     // retention on /admin/analytics (services/playerAnalytics.js). A schema without the table (an
@@ -603,7 +611,7 @@ async function getAuthenticatedUser(pool, req) {
   return user;
 }
 
-async function loginWithPassword(pool, { username, password, ipHash = null }) {
+async function loginWithPassword(pool, { username, password, ipHash = null, deviceHash = null }) {
   const safeUsername = String(username || "").trim();
   if (!safeUsername) {
     const error = new Error("invalid_username");
@@ -638,7 +646,7 @@ async function loginWithPassword(pool, { username, password, ipHash = null }) {
     });
   }
 
-  const session = await createSession(pool, user.id, { ipHash });
+  const session = await createSession(pool, user.id, { ipHash, deviceHash });
   return {
     user: publicUser(user),
     session,
@@ -696,7 +704,7 @@ async function requestPasswordReset(pool, login, { send = sendEmail } = {}) {
   return status;
 }
 
-async function resetPassword(pool, { token, password, ipHash = null }) {
+async function resetPassword(pool, { token, password, ipHash = null, deviceHash = null }) {
   const safePassword = validatePassword(password);
   const hashed = await hashPassword(safePassword);
   const client = await pool.connect();
@@ -736,7 +744,7 @@ async function resetPassword(pool, { token, password, ipHash = null }) {
     client.release();
   }
 
-  const session = await createSession(pool, userId, { ipHash });
+  const session = await createSession(pool, userId, { ipHash, deviceHash });
   const { rows } = await pool.query(
     `SELECT u.id, u.username, u.email, u.email_verified, ${profilePictureUrlSql("small")} AS profile_picture_url, u.profile_color,
             u.is_admin, u.can_manage_assets, u.can_create_prediction_markets, u.can_approve_prediction_markets,
@@ -758,9 +766,9 @@ const REVOKE_ALL_SESSIONS_SQL = `UPDATE market.user_sessions SET revoked_at = no
  * asked: whoever else held a session (a stolen cookie, a shared computer) is out, this browser
  * stays in.
  */
-async function signOutEverywhere(pool, userId, { ipHash = null } = {}) {
+async function signOutEverywhere(pool, userId, { ipHash = null, deviceHash = null } = {}) {
   await pool.query(REVOKE_ALL_SESSIONS_SQL, [userId]);
-  return createSession(pool, userId, { ipHash });
+  return createSession(pool, userId, { ipHash, deviceHash });
 }
 
 /**
@@ -768,7 +776,7 @@ async function signOutEverywhere(pool, userId, { ipHash = null } = {}) {
  * (the device that asked gets a fresh one) and any reset link still out stops working. Throws
  * wrong_password, or invalid_password when the new one isn't 8 to 200 characters.
  */
-async function changePassword(pool, userId, { currentPassword, newPassword, ipHash = null }) {
+async function changePassword(pool, userId, { currentPassword, newPassword, ipHash = null, deviceHash = null }) {
   const safeNew = validatePassword(newPassword);
   const current = String(currentPassword || "");
   const wrong = () => Object.assign(new Error("wrong_password"), { code: "wrong_password" });
@@ -797,7 +805,7 @@ async function changePassword(pool, userId, { currentPassword, newPassword, ipHa
   } finally {
     client.release();
   }
-  return createSession(pool, userId, { ipHash });
+  return createSession(pool, userId, { ipHash, deviceHash });
 }
 
 // Sockets are signed in once, when they connect. After signOutEverywhere or changePassword every
