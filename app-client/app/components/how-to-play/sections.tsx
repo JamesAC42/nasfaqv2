@@ -204,7 +204,7 @@ export function TradingSection() {
         cols={supplyHold ? 4 : 3}
         items={[
           { k: "1%", title: "Fee on quick sells", body: "Only on shares you sell within 24 hours of buying them, newest first. Buys are free, and so is selling anything you've held longer. The ticket shows when yours turn fee-free." },
-          { k: "180 sh", title: "Per tick window", body: "You can queue up to 180 shares between two ticks, buys and sells together." },
+          { k: "180 sh", title: "Per tick window", body: "You can queue up to 180 shares between two ticks, buys and sells together. Shares an order didn’t get, because it was cancelled, turned down or only partly filled, go back to your limit." },
           {
             k: "09:00",
             title: "Market closed?",
