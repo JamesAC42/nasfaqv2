@@ -78,6 +78,7 @@ export function AdminFrame({ kicker = "Back office", title, blurb, aside, live =
   const access = useAdminAccess();
   const { user } = useAuth();
   const mahjongOn = useFeature("mahjong");
+  const altWatchOn = useFeature("alt-watch");
   const items: NavItem[] = [
     { href: "/admin", label: "Overview", show: access.isStaff, exact: true },
     { href: "/admin/market-tuning", label: "Market tuning", show: access.isAdmin },
@@ -92,6 +93,7 @@ export function AdminFrame({ kicker = "Back office", title, blurb, aside, live =
     { href: "/admin/announcements", label: "Announcements", show: access.isAdmin },
     { href: "/admin/front-page", label: "Front page", show: access.isAdmin },
     { href: "/admin/exchange", label: "Exchange review", show: access.isAdmin },
+    { href: "/admin/alt-watch", label: "Alt watch", show: access.isAdmin && altWatchOn },
     { href: "/admin/analytics", label: "Analytics", show: access.isAdmin },
   ];
   const visible = items.filter((item) => item.show);

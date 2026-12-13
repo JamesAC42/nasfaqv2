@@ -75,7 +75,10 @@ const sections: LegalSection[] = [
             <p>
               When you sign in we create a random session token. The database keeps only a hash of it, plus when it was
               created, when it expires, when it was last used, and whether you signed out. We also note which days you
-              were signed in, to count how many players come back.
+              were signed in, to count how many players come back. To spot one person running several accounts, we also
+              keep a salted code made from the IP address you signed up from and the one each session last used, and a
+              hash of your device id from the same moments (see <a href="#cookies">Cookies</a>). Neither can be turned
+              back into an address or a cookie, and only admins see which accounts share one.
             </p>
           </Fact>
           <Fact term="Invite links">
@@ -103,8 +106,8 @@ const sections: LegalSection[] = [
         <h3>What we don’t collect</h3>
         <p>
           No real name, address, phone number, birthday or payment details. We don’t read your YouTube account,
-          Gmail, contacts or Drive. Our app doesn’t save your IP address to your account or our database, or your
-          browser details either, unless you send a bug report. (The networks and servers that deliver any website do see your IP address when you connect; see{" "}
+          Gmail, contacts or Drive. Our app doesn’t save your IP address itself, only the salted code described under
+          sign-in sessions, and it doesn’t save your browser details either, unless you send a bug report. (The networks and servers that deliver any website do see your IP address when you connect; see{" "}
           <a href="#sharing">section 5</a> for the services involved.)
         </p>
       </>
@@ -129,8 +132,8 @@ const sections: LegalSection[] = [
             <a href="#public">section 4</a>.
           </li>
           <li>
-            <strong>To keep it fair and safe:</strong> stop bots at sign-up, rate-limit chat, handle reports, and
-            moderate under the <Link href="/terms">Usage policy</Link>.
+            <strong>To keep it fair and safe:</strong> stop bots at sign-up, spot one person running several accounts,
+            rate-limit chat, handle reports, and moderate under the <Link href="/terms">Usage policy</Link>.
           </li>
           <li>
             <strong>To improve the site:</strong> count page visits in aggregate and fix what breaks.
@@ -282,13 +285,21 @@ const sections: LegalSection[] = [
     body: (
       <>
         <p>
-          We use <strong>one cookie</strong>, and no advertising or tracking cookies.
+          We use <strong>two cookies</strong> of our own, and no advertising cookies.
         </p>
         <Facts mono>
           <Fact term="nasfaq_session">
             <p>
               Keeps you signed in. It holds a random token, can’t be read by page scripts (HttpOnly), and lasts 30
               days or until you sign out.
+            </p>
+          </Fact>
+          <Fact term="nasfaq_device">
+            <p>
+              A random id we make once per browser when you sign in, so admins can see when several accounts are used
+              from the same browser (one account per person; see the <Link href="/terms">Usage policy</Link>). It holds
+              nothing about you or your device, can’t be read by page scripts (HttpOnly), stays after you sign out, and
+              lasts two years. We keep only a hash of it. Signed-out visitors don’t get it.
             </p>
           </Fact>
         </Facts>
@@ -344,7 +355,8 @@ const sections: LegalSection[] = [
       <>
         <ul>
           <li>
-            <strong>Your account and game data</strong> are kept for as long as your account exists.
+            <strong>Your account and game data</strong> are kept for as long as your account exists, and so are the
+            codes made from your IP address and device id that are kept with it.
           </li>
           <li>
             <strong>Sessions</strong> stop working after 30 days or when you sign out. <strong>Verification links</strong>{" "}
@@ -435,7 +447,7 @@ export default function PrivacyPage() {
     <LegalPage
       doc="privacy"
       title="Privacy Policy"
-      updated={{ iso: "2026-11-16", label: "November 16, 2026" }}
+      updated={{ iso: "2026-12-13", label: "December 13, 2026" }}
       art="legal-privacy-spot"
       intro={
         <p>
@@ -451,7 +463,7 @@ export default function PrivacyPage() {
         <>
           Your <strong>username, profile, trades, posts and ranks are public</strong>. Your email and password never are.
         </>,
-        <>No ads, no selling your data, no tracking cookies. One cookie keeps you signed in.</>,
+        <>No ads, no selling your data, no advertising cookies. One cookie keeps you signed in, and one helps us spot alt accounts.</>,
         <>
           We only use <strong>public</strong> YouTube data.
         </>,

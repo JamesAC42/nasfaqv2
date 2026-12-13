@@ -520,6 +520,93 @@ export type ExchangeReview = {
 
 export const fetchExchangeReview = (days: number) => apiFetch<ExchangeReview>(`/api/admin/exchange-review?days=${days}`, { cache: "no-store" });
 
+// ── /api/admin/alt-watch ───────────────────────────────────────────────
+
+/** The kinds of evidence that tie two accounts together (api/src/services/altWatch.js). */
+export type AltKind = "credit" | "handoff" | "orders" | "sessions" | "place" | "lookalike";
+export const ALT_KINDS: AltKind[] = ["credit", "handoff", "orders", "sessions", "place", "lookalike"];
+
+export type AltAccount = {
+  id: number;
+  username: string;
+  created_at: string;
+  email_verified: boolean;
+  suspended: boolean;
+  exchange_frozen: boolean;
+  last_seen_at: string | null;
+};
+
+/** Credit from one side mode: how many times, and how much. */
+export type AltCreditPart = { n: number; amount: number };
+
+/** Evidence details per kind. `value` is the value it moved (credit and handoff only; 0 otherwise). */
+export type AltEvidence = {
+  /** Shared an IP address and/or a device id. */
+  place: { value: number; ip: boolean; device: boolean };
+  /** Same stock and side within orderGapSeconds, away from ticks. ratio (0-1) = together / the quieter account's orders. */
+  orders: { value: number; together: number; stocks: number; ratio: number; median_gap_s: number; strong: boolean };
+  /** `from` sold and `to` bought about as many straight after. seller_share (0-1) = share of from's sales that went to `to`. */
+  handoff: { value: number; directions: { from: number; to: number; times: number; shares: number; seller_share: number }[] };
+  /** Signed in within sessionGapSeconds of each other. */
+  sessions: { value: number; times: number; median_gap_s: number };
+  /** Same username stem / same inbox name at the same domain / a rare email domain. */
+  lookalike: { value: number; name: boolean; inbox: boolean; domain: boolean; minutes_apart: number };
+  /** Credit between them. `to` is the account that ended up ahead (null when it came out even). pools: opposite bets, amount = matched stake. */
+  credit: {
+    value: number;
+    to: number | null;
+    sources: { sales?: AltCreditPart; trades?: AltCreditPart; duels?: AltCreditPart & { forfeits: number }; pools?: AltCreditPart };
+  };
+};
+
+/** Two accounts (ids) and everything tying them together. */
+export type AltLink = { a: number; b: number; kinds: AltKind[]; evidence: Partial<AltEvidence> };
+
+export type AltEntry = {
+  accounts: AltAccount[];
+  links: AltLink[];
+  value_moved: { credit: number; handoff_shares: number; handoff_value: number; total: number };
+  /** What the accounts hold together, at least holdingPct of a stock's max, biggest first. Percents (0-100). */
+  holdings: { symbol: string; pct_of_max: number; stock_pct_full: number }[];
+};
+
+/** One kind of evidence only. */
+export type AltLead = AltEntry & { kind: AltKind };
+
+export type AltWatchRules = {
+  orderGapSeconds: number;
+  tickQuietMinutes: number;
+  ordersMin: number;
+  ordersRatio: number;
+  handoffMin: number;
+  handoffSellerShare: number;
+  sessionGapSeconds: number;
+  sessionMin: number;
+  creditAmount: number;
+  holdingPct: number;
+  fullPct: number;
+  [rule: string]: number;
+};
+
+export type AltWatch = {
+  days: number;
+  generated_at: string;
+  /** False when IP hashing is off in this environment (no IP_HASH_SALT). */
+  ip_linking: boolean;
+  /** False when device ids aren't recorded (DEVICE_COOKIE=off). */
+  device_linking: boolean;
+  /** Accounts with any IP hash recorded. */
+  ip_accounts: number;
+  /** Accounts with any device id recorded. */
+  device_accounts: number;
+  rules: AltWatchRules;
+  /** Tied by two or more different kinds of evidence, ranked best first. */
+  groups: AltEntry[];
+  leads: AltLead[];
+};
+
+export const fetchAltWatch = (days: number) => apiFetch<AltWatch>(`/api/admin/alt-watch?days=${days}`, { cache: "no-store" });
+
 // ── /api/admin/analytics ─────────────────────────────────────────────────
 
 export type AnalyticsSite = "v2" | "v1";

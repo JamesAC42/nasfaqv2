@@ -1,0 +1,197 @@
+@use "../../styles/mixins" as *;
+
+.coverage {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.75rem;
+  color: var(--dim);
+
+  span {
+    color: var(--mid);
+  }
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// One group or lead: hairlines between them, no boxes.
+.entry {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--rule);
+
+  &:first-child {
+    border-top: 0;
+  }
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+
+  a {
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  small {
+    @include label;
+    font-size: 0.6rem;
+
+    &[data-new] {
+      color: var(--warn, var(--down));
+    }
+  }
+
+  // The status pills.
+  > span {
+    align-self: center;
+  }
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+  font-size: 0.8rem;
+
+  dt {
+    @include label;
+    padding-top: 0.12rem;
+    font-size: 0.6rem;
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+  }
+
+  @include phone {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+
+    dd + dt {
+      margin-top: 0.35rem;
+    }
+  }
+}
+
+.holdings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+}
+
+.holding {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--mid);
+
+  b {
+    @include num;
+    color: var(--text);
+  }
+}
+
+.links {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.link {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.pair {
+  margin: 0;
+  color: var(--mid);
+
+  b {
+    color: var(--text);
+  }
+}
+
+.why {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--mid);
+}
+
+.detail {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--dim);
+}
+
+.explain {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.45rem 1rem;
+  margin: 0;
+  font-size: 0.8rem;
+
+  dt {
+    @include label;
+    padding-top: 0.12rem;
+    font-size: 0.6rem;
+  }
+
+  dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--mid);
+  }
+
+  @include phone {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+
+    dd + dt {
+      margin-top: 0.5rem;
+    }
+  }
+}
+
+.note {
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  color: var(--mid);
+}
