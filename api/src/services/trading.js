@@ -2376,6 +2376,8 @@ module.exports = {
   getPortfolioLedger,
   getPortfolioOrders,
   getTradingFeeRate,
+  // Gives back what a queued order held, for code that cancels orders itself (altEnforcement.js).
+  releaseOrderHold,
   /** The price-impact settings in force (env or defaults), for the admin market simulator. */
   IMPACT_SETTINGS: Object.freeze({
     transientWeight: TRANSIENT_IMPACT_WEIGHT,
