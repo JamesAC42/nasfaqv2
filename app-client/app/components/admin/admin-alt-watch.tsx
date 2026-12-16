@@ -18,7 +18,7 @@ import styles from "@/app/components/admin/admin-alt-watch.module.scss";
 
 const WINDOWS = [7, 14, 30, 60];
 
-const KIND_LABEL: Record<AltKind, string> = {
+export const KIND_LABEL: Record<AltKind, string> = {
   credit: "Credit between them",
   handoff: "Hand-offs",
   orders: "Orders together",
@@ -30,8 +30,8 @@ const KIND_LABEL: Record<AltKind, string> = {
 /** A lead's heading names its one kind. A place lead is always a shared device: a shared IP alone isn't listed. */
 const LEAD_LABEL: Record<AltKind, string> = { ...KIND_LABEL, place: "Same device", lookalike: "Look-alike names or emails" };
 
-/** The API's numbers, for the explainer until the first answer arrives. */
-const DEFAULT_RULES: AltWatchRules = {
+/** The API's numbers, for the explainer until the first answer arrives (and for Enforcement, whose API sends none). */
+export const DEFAULT_RULES: AltWatchRules = {
   orderGapSeconds: 120,
   tickQuietMinutes: 10,
   ordersMin: 5,
@@ -47,7 +47,7 @@ const DEFAULT_RULES: AltWatchRules = {
 
 // ── Wording ─────────────────────────────────────────────────────────────────
 
-const plural = (n: number, one: string, many = `${one}s`) => `${fmtCount(n)} ${Math.round(n) === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${fmtCount(n)} ${Math.round(n) === 1 ? one : many}`;
 /** A 0-1 share as a whole percent. */
 const share = (fraction: number) => `${Math.round(fraction * 100)}%`;
 /** A percent that's already 0-100, to one decimal place at most. */
@@ -73,8 +73,11 @@ function signedUpApart(minutes: number) {
 
 type Line = { kind: AltKind; text: string; detail?: string };
 
-/** One short sentence per kind of evidence (one per direction for hand-offs), with usernames, never ids. */
-function linkLines(link: AltLink, nameOf: (id: number) => string, rules: AltWatchRules): Line[] {
+/**
+ * One short sentence per kind of evidence (one per direction for hand-offs), with usernames, never ids.
+ * Kinds it doesn't know (Enforcement's invites) are left to the caller.
+ */
+export function linkLines(link: { kinds: readonly string[]; evidence: AltLink["evidence"] }, nameOf: (id: number) => string, rules: AltWatchRules): Line[] {
   const { evidence } = link;
   const lines: Line[] = [];
   for (const kind of link.kinds) {
@@ -174,6 +177,11 @@ function EntryCard({ entry, lead, rules, now }: { entry: AltEntry; lead?: AltKin
             </span>
           ))
         )}
+        {entry.accounts.length ? (
+          <Link className={styles.review} href={`/admin/enforcement?ids=${entry.accounts.map((account) => account.id).join(",")}`}>
+            Review in Enforcement →
+          </Link>
+        ) : null}
       </p>
       <ul className={styles.accounts}>
         {entry.accounts.map((account) => (

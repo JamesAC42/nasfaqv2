@@ -12,11 +12,14 @@
 // /announcements/:id, POST /announcements/:id/retire and /restore.
 // The market simulator (services/marketSim.js): GET /market-sim/inputs, read-only.
 // Alt watch (services/altWatch.js): GET /alt-watch, read-only, behind the alt-watch flag.
+// Enforcement (services/altEnforcement.js), behind the same flag: POST /enforcement/case (read-only)
+// and POST /enforcement/execute (bans a list of accounts and takes their shares back).
 
 const express = require("express");
 const features = require("../features");
 const adminConsole = require("../services/adminConsole");
 const altWatch = require("../services/altWatch");
+const altEnforcement = require("../services/altEnforcement");
 const adminUsers = require("../services/adminUsers");
 const announcements = require("../services/announcements");
 const marketSim = require("../services/marketSim");
@@ -30,6 +33,9 @@ const umami = require("../services/umami");
 const playerAnalytics = require("../services/playerAnalytics");
 const visits = require("../services/visits");
 const v1Link = require("../services/v1Link");
+const netWorth = require("../services/netWorth");
+const { publishMarketEvent } = require("../services/marketEvents");
+const { invalidateMarketAssetsCache } = require("../marketCache");
 const profileDb = require("../profileDb");
 const { requireAdmin } = require("../userContext");
 
@@ -77,6 +83,10 @@ const ERROR_STATUS = {
   v1_link_not_found: 404,
   invalid_announcement: 400,
   announcement_not_found: 404,
+  invalid_case: 400,
+  confirm_mismatch: 400,
+  case_changed: 409,
+  market_busy: 503,
 };
 
 const handle = (fn) => async (req, res, next) => {
@@ -199,6 +209,41 @@ router.get(
     requireSiteAdmin(req);
     res.set("Cache-Control", "no-store");
     res.json(await altWatch.altWatch(req.ctx.pool, { days: req.query.days, fresh: req.query.fresh === "1" }));
+  })
+);
+
+// Enforcement (services/altEnforcement.js), behind the alt-watch flag. POST /enforcement/case
+// { accounts: [usernames or ids] } or { user_ids } is read-only: the accounts, their shares, what ties
+// them together, and a preview of the action. A POST so a list of names stays out of URLs and logs.
+router.post(
+  "/enforcement/case",
+  features.requireFeature("alt-watch"),
+  handle(async (req, res) => {
+    const actor = requireSiteAdmin(req);
+    res.set("Cache-Control", "no-store");
+    res.json(await altEnforcement.caseReport(req.ctx.pool, req.body ?? {}, { actorId: actor.id }));
+  })
+);
+
+// The action: { user_ids, reason, confirm: "BAN <count>", release_shares, expect_shares } bans every
+// account permanently, cancels their queued orders and takes back their shares for the market.
+router.post(
+  "/enforcement/execute",
+  features.requireFeature("alt-watch"),
+  handle(async (req, res) => {
+    const actor = requireSiteAdmin(req);
+    res.set("Cache-Control", "no-store");
+    const { result, after } = await altEnforcement.enforce(req.ctx.pool, actor, req.body);
+    // Their open tabs, the boards and the stock pages catch up.
+    for (const userId of after.revokedUserIds) await announceSessionsRevoked(req.ctx.redis, userId);
+    for (const order of after.cancelledOrders) {
+      void publishMarketEvent(req.ctx.redis, { type: "market.live_order_cancelled", order, user_id: order.user_id, at: new Date().toISOString() });
+    }
+    if (after.assetIds.length) {
+      await invalidateMarketAssetsCache(req.ctx.redis).catch(() => {});
+      netWorth.queueLeaderboardRefresh(req.ctx.pool, after.assetIds, { extraUserIds: result.accounts?.map((account) => account.id) ?? [] });
+    }
+    res.json(result);
   })
 );
 

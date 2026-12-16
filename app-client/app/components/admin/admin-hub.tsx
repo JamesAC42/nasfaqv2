@@ -664,6 +664,7 @@ export function AdminHub() {
     { href: "/admin/announcements", label: "Announcements", line: "Popups visitors see once: write, schedule and retire them.", show: isAdmin },
     { href: "/admin/exchange", label: "Exchange review", line: "Lopsided card sales and trades involving new accounts.", show: isAdmin },
     { href: "/admin/alt-watch", label: "Alt watch", line: "Accounts that look like one player, ranked by value moved between them.", show: isAdmin && altWatch },
+    { href: "/admin/enforcement", label: "Enforcement", line: "A list of alts or a buying group: what they hold and what ties them, then ban them all and take their shares back.", show: isAdmin && altWatch },
     { href: "/admin/analytics", label: "Analytics", line: "Sign-ups, active players, retention, referrals and visitors from our own data, plus Umami for both sites.", show: isAdmin },
   ].filter((tool) => tool.show);
 
