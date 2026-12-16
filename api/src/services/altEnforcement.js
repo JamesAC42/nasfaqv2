@@ -9,7 +9,7 @@
 //
 // The action (enforce), in one transaction, for every account on the list:
 // - a permanent suspension with the reason the admin wrote (moderation.js: signed in, read-only, off
-//   the leaderboards), and every session signed out;
+//   the leaderboards), and every session signed out (an account already banned for good keeps its ban);
 // - every queued order cancelled, with the Cash a buy held given back to the account;
 // - every share it holds taken back: the holding is removed (no Cash for it), a ledger row records it,
 //   and the stock's held count drops. With the supply hold on (marketSupply.js), the shares go back on
@@ -422,12 +422,11 @@ async function enforce(pool, actor, body, { now = new Date() } = {}) {
     const totalShares = holdings.reduce((sum, row) => sum + num(row.quantity), 0);
     if (releaseShares && Math.abs(totalShares - expectShares) > 0.01) throw caseError("case_changed", { field: "shares" });
 
+    // Accounts already banned for good keep their ban (and the reason they were given). Their sessions
+    // aren't touched again: a banned player may sign back in to read why, and pressing again for the
+    // same list must change nothing.
     const toSuspend = users.filter((row) => !suspensionOf(row)?.permanent);
-    const { rows: openSessions } = await client.query(
-      `SELECT user_id, count(*) AS n FROM market.user_sessions WHERE user_id = ANY($1::bigint[]) AND revoked_at IS NULL GROUP BY user_id`,
-      [ids]
-    );
-    if (!toSuspend.length && !orders.length && !holdings.length && !openSessions.length) {
+    if (!toSuspend.length && !orders.length && !holdings.length) {
       await client.query("ROLLBACK");
       return {
         result: { action_id: null, noop: true, suspended: 0, already_suspended: users.length, sessions_revoked: 0, orders_cancelled: 0, cash_released: 0, shares_released: 0, release_at: null, stocks: [], accounts: users.map((row) => ({ id: Number(row.id), username: row.username })) },
@@ -498,10 +497,12 @@ async function enforce(pool, actor, body, { now = new Date() } = {}) {
         [toSuspend.map((row) => row.id), reason, actor.id]
       );
     }
-    const { rows: revoked } = await client.query(
-      `UPDATE market.user_sessions SET revoked_at = now() WHERE user_id = ANY($1::bigint[]) AND revoked_at IS NULL RETURNING user_id`,
-      [ids]
-    );
+    const { rows: revoked } = toSuspend.length
+      ? await client.query(
+          `UPDATE market.user_sessions SET revoked_at = now() WHERE user_id = ANY($1::bigint[]) AND revoked_at IS NULL RETURNING user_id`,
+          [toSuspend.map((row) => row.id)]
+        )
+      : { rows: [] };
     const revokedBy = new Map();
     for (const row of revoked) revokedBy.set(Number(row.user_id), (revokedBy.get(Number(row.user_id)) || 0) + 1);
     const releasedBy = new Map();

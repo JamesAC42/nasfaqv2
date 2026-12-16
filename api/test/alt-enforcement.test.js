@@ -230,10 +230,13 @@ test("enforcement end to end", { skip: !databaseUrl, timeout: 180_000 }, async (
   const { rows: sessions } = await pool.query(`SELECT user_id, revoked_at FROM market.user_sessions WHERE user_id = ANY($1::bigint[])`, [[...ids, bystander]]);
   for (const row of sessions) assert.equal(Boolean(row.revoked_at), Number(row.user_id) !== bystander);
 
-  // Pressing it again changes nothing and logs nothing.
+  // Pressing it again changes nothing and logs nothing, even after a banned player signs back in to
+  // read why.
+  await pool.query(`INSERT INTO market.user_sessions (user_id, session_token_hash, expires_at) VALUES ($1, 'token-back', now() + interval '1 day')`, [altA]);
   const again = await enforcement.enforce(pool, actor, { ...body, expect_shares: 0 });
   assert.equal(again.result.noop, true);
   assert.equal(Number((await pool.query(`SELECT count(*) FROM market.admin_actions`)).rows[0].count), actions.length);
+  assert.equal((await pool.query(`SELECT revoked_at FROM market.user_sessions WHERE session_token_hash = 'token-back'`)).rows[0].revoked_at, null, "their new session stays");
 
   // The case page afterwards shows them banned with nothing held.
   const afterReport = await enforcement.caseReport(pool, { user_ids: ids }, { actorId: staff });

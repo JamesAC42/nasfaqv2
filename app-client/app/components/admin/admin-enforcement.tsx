@@ -503,7 +503,10 @@ function EnforcementPage() {
   const holders = accounts.filter((account) => account.shares > 0);
   const chosenHolders = chosen.filter((account) => account.shares > 0);
   // The stocks the ticked accounts hold between them.
-  const stockCount = new Set(chosenHolders.flatMap((account) => (account.holdings ?? []).map((holding) => holding.asset_id))).size;
+  const chosenStockIds = new Set(chosenHolders.flatMap((account) => (account.holdings ?? []).map((holding) => holding.asset_id)));
+  const stockCount = chosenStockIds.size;
+  // Stocks frozen in a buyback sell nothing until the weekly review ends it, held shares included.
+  const frozenSymbols = (report?.stocks ?? []).filter((stock) => stock.trading_state === "buyback" && chosenStockIds.has(stock.asset_id)).map((stock) => stock.symbol);
   // Some account that holds shares is unticked: the holdings view counts more than the action takes.
   const partial = chosenHolders.length !== holders.length;
   const releaseAt = report ? new Date(report.hold.release_at).getTime() : 0;
@@ -918,6 +921,9 @@ function EnforcementPage() {
                           </>
                         )}
                         .
+                        {frozenSymbols.length ? (
+                          <> {frozenSymbols.join(", ")} {frozenSymbols.length === 1 ? "is" : "are"} frozen in a buyback, so {frozenSymbols.length === 1 ? "its" : "their"} shares wait for the weekly review.</>
+                        ) : null}
                       </>
                     ) : (
                       "They hold no shares."
