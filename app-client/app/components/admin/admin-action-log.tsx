@@ -42,6 +42,7 @@ const ACTION_LABELS: Record<string, string> = {
   "announcement.delete": "Deleted the popup",
   "news.thumbnail.remove": "Removed the thumbnail of",
   "news.front_page.pins": "Changed the front page pins",
+  "alt.enforce": "Banned and took back shares from",
 };
 
 const TARGET_LABELS: Record<string, string> = {
@@ -56,11 +57,26 @@ const EMAIL_STATUS_LABELS: Record<string, string> = {
   not_configured: "not sent: no mail set up here",
 };
 
+/** "1,234 shares" (fractions to two places). */
+const shareCount = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} share${n === 1 ? "" : "s"}`;
+
 /** One line of what else the log entry recorded, where there's something worth showing. */
 function detailLine(entry: AdminAction): string | null {
   const d = entry.details;
   const text = (value: unknown) => (typeof value === "string" && value ? value : null);
-  if (entry.action === "user.suspend") return d.until ? `until ${new Date(String(d.until)).toLocaleString()}` : "until lifted";
+  if (entry.action === "user.suspend") {
+    const until = d.until ? `until ${new Date(String(d.until)).toLocaleString()}` : "until lifted";
+    // One account's share of an Enforcement case (alt.enforce).
+    if (d.via !== "alt.enforce") return until;
+    const shares = typeof d.shares_released === "number" && d.shares_released > 0 ? `, ${shareCount(d.shares_released)} taken back` : "";
+    return `${until} · with an enforcement case${shares}`;
+  }
+  if (entry.action === "alt.enforce") {
+    const shares = typeof d.shares_released === "number" ? d.shares_released : 0;
+    const stocks = Array.isArray(d.stocks) ? d.stocks.length : 0;
+    if (d.release_shares === false) return "shares left with them";
+    return shares > 0 ? `${shareCount(shares)} in ${stocks} stock${stocks === 1 ? "" : "s"}` : "no shares held";
+  }
   if (entry.action === "user.v1_unlink") return text(d.v1_username) ? `v1 account ${text(d.v1_username)}` : null;
   if (entry.action === "user.reset_profile") {
     const after = d.after && typeof d.after === "object" ? text((d.after as Record<string, unknown>).username) : null;
@@ -92,6 +108,8 @@ function targetText(entry: AdminAction) {
   if (entry.target_type === "chat_message" || entry.target_type === "chat_report") return entry.target_label ?? null;
   if (entry.target_type === "chat_channel") return entry.target_label ?? entry.target_id;
   if (entry.target_type === "news_article" || entry.target_type === "announcement") return entry.target_label ?? entry.target_id;
+  // An Enforcement case: "25 accounts" (each account also gets its own user.suspend entry).
+  if (entry.target_type === "case") return entry.target_label ?? "a list of accounts";
   return null;
 }
 

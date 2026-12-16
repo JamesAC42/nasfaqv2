@@ -94,6 +94,7 @@ export function AdminFrame({ kicker = "Back office", title, blurb, aside, live =
     { href: "/admin/front-page", label: "Front page", show: access.isAdmin },
     { href: "/admin/exchange", label: "Exchange review", show: access.isAdmin },
     { href: "/admin/alt-watch", label: "Alt watch", show: access.isAdmin && altWatchOn },
+    { href: "/admin/enforcement", label: "Enforcement", show: access.isAdmin && altWatchOn },
     { href: "/admin/analytics", label: "Analytics", show: access.isAdmin },
   ];
   const visible = items.filter((item) => item.show);

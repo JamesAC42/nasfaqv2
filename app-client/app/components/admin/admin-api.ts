@@ -607,6 +607,128 @@ export type AltWatch = {
 
 export const fetchAltWatch = (days: number) => apiFetch<AltWatch>(`/api/admin/alt-watch?days=${days}`, { cache: "no-store" });
 
+// ── /api/admin/enforcement (api/src/services/altEnforcement.js) ─────────
+
+/** Alt watch's kinds of evidence, plus an invite between two accounts on the list. */
+export type EnforcementKind = AltKind | "referral";
+export const ENFORCEMENT_KINDS: EnforcementKind[] = [...ALT_KINDS, "referral"];
+
+export type ReferralStatus = "pending" | "paid" | "refused" | "expired";
+
+export type EnforcementAccount = {
+  id: number;
+  username: string;
+  created_at: string;
+  email_verified: boolean;
+  is_admin: boolean;
+  /** Can't be acted on from here: an admin, or the admin looking. */
+  blocked: "admin" | "self" | null;
+  suspension: { reason: string | null; since: string; until: string | null; permanent: boolean } | null;
+  last_seen_at: string | null;
+  cash: number;
+  /** Cash set aside for queued buy orders. */
+  held_cash: number;
+  credit: number;
+  shares: number;
+  holdings_value: number;
+  stocks: number;
+  /** Each stock it holds. */
+  holdings?: { asset_id: number; quantity: number }[];
+  pending_orders: number;
+  /** Who invited this account, if anyone. `in_case`: the inviter is on the list too. */
+  referred_by: { id: number; username: string; in_case: boolean; status: ReferralStatus; reason: string | null } | null;
+  /** Invites this account was paid for. */
+  referrals_paid: number;
+};
+
+export type EnforcementStock = {
+  asset_id: number;
+  symbol: string;
+  display_name: string;
+  trading_state: string;
+  /** Shares the accounts on the list hold, and how many of them hold it. */
+  case_shares: number;
+  holders: number;
+  max_supply: number;
+  held_by_players: number;
+  held_by_others: number;
+  /** Percents (0-100). */
+  pct_of_max: number | null;
+  pct_of_held: number | null;
+  price: number;
+  value: number;
+  /** Shares anyone can buy now, and right after the release lands. */
+  for_sale_now: number;
+  for_sale_after: number;
+};
+
+export type ReferralEvidence = { from: number; to: number; status: ReferralStatus; reason: string | null; paid_to_inviter: boolean };
+
+export type EnforcementLink = { a: number; b: number; kinds: EnforcementKind[]; evidence: Partial<AltEvidence> & { referral?: ReferralEvidence } };
+
+export type EnforcementCase = {
+  generated_at: string;
+  /** Days of evidence read (Alt watch's links). */
+  evidence_days: number;
+  /** Alt watch's thresholds, which the evidence wording quotes. */
+  rules?: AltWatchRules;
+  /** "BAN <n>" for every account in the case; the page works out its own for the accounts ticked. */
+  confirm_phrase: string;
+  /** When shares taken back go on sale: the next tick while the supply hold is on, else at once. */
+  hold: { on: boolean; release_at: string };
+  /** What was pasted that matched no account. */
+  not_found: string[];
+  accounts: EnforcementAccount[];
+  totals: {
+    accounts: number;
+    actionable: number;
+    blocked: number;
+    already_suspended: number;
+    shares: number;
+    holdings_value: number;
+    /** Percent (0-100) of every share players hold. */
+    pct_of_player_held: number;
+    pending_orders: number;
+    held_cash: number;
+    stocks: number;
+  };
+  /** Every stock the list holds, biggest share of max first. */
+  stocks: EnforcementStock[];
+  links: EnforcementLink[];
+  /** The evidence read failed (the links are empty); everything else is there. */
+  links_error: null | "timeout" | "unavailable";
+};
+
+/** Usernames, "#123" or "123" (up to 100), or account ids. Read-only; a POST keeps names out of URLs and logs. */
+export const fetchEnforcementCase = (body: { accounts: string[] } | { user_ids: number[] }) =>
+  apiFetch<EnforcementCase>("/api/admin/enforcement/case", { method: "POST", body: JSON.stringify(body), cache: "no-store" });
+
+export type EnforcementResult = {
+  action_id: number | null;
+  /** Everything was already done: nothing changed. */
+  noop: boolean;
+  suspended: number;
+  already_suspended: number;
+  sessions_revoked: number;
+  orders_cancelled: number;
+  cash_released: number;
+  shares_released: number;
+  release_at: string | null;
+  stocks: { symbol: string; shares: number; for_sale_after: number }[];
+  /** Missing when nothing was left to do. */
+  accounts?: { id: number; username: string }[];
+  /** The bans and shares went through, but cancelling orders queued while it ran failed (an error code). */
+  straggler_error?: string;
+};
+
+/**
+ * Bans every account permanently, signs them out, cancels their queued orders and (with
+ * release_shares) takes all their shares back for the market. `confirm` must be "BAN <count>" and
+ * `expect_shares` the shares shown for these accounts, or the API refuses (case_changed).
+ */
+export const executeEnforcement = (body: { user_ids: number[]; reason: string; confirm: string; release_shares: boolean; expect_shares: number }) =>
+  apiFetch<EnforcementResult>("/api/admin/enforcement/execute", { method: "POST", body: JSON.stringify(body) });
+
 // ── /api/admin/analytics ─────────────────────────────────────────────────
 
 export type AnalyticsSite = "v2" | "v1";

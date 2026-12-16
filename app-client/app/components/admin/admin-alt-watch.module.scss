@@ -35,8 +35,26 @@
 .kinds {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.3rem;
   margin: 0;
+}
+
+// To the Enforcement page with this entry's accounts loaded.
+.review {
+  @include label;
+  margin-left: auto;
+  font-size: 0.6rem;
+  color: var(--blue);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
 }
 
 .accounts {

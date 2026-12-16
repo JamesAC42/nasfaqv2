@@ -24,7 +24,7 @@
 // Locks follow the live order batch's order (liveOrderBatch.lockChunk): orders, stocks by id, Cash
 // rows by account, holdings. Nothing here returns an email, an IP hash or a device hash.
 
-const { gatherEvidence, KINDS } = require("./altWatch");
+const { gatherEvidence, KINDS, RULES } = require("./altWatch");
 const { activeSuspensionSql, cleanText, logAction, moderationError, suspensionOf } = require("./moderation");
 const supply = require("./marketSupply");
 const trading = require("./trading");
@@ -139,6 +139,8 @@ async function caseReport(pool, { accounts, user_ids: userIds } = {}, { actorId 
   const report = {
     generated_at: now.toISOString(),
     evidence_days: EVIDENCE_DAYS,
+    // Alt watch's thresholds, which its evidence wording quotes.
+    rules: RULES,
     confirm_phrase: confirmPhrase(ids.length),
     hold: { on: supply.holdOn(), release_at: (supply.holdOn() ? supply.nextTickAfter(now) : now).toISOString() },
     not_found: notFound,
@@ -210,6 +212,7 @@ async function caseReport(pool, { accounts, user_ids: userIds } = {}, { actorId 
   const sharesBy = new Map();
   const valueBy = new Map();
   const stocksBy = new Map();
+  const heldBy = new Map();
   const perStock = new Map();
   for (const row of holdings) {
     const userId = Number(row.user_id);
@@ -218,6 +221,8 @@ async function caseReport(pool, { accounts, user_ids: userIds } = {}, { actorId 
     sharesBy.set(userId, (sharesBy.get(userId) || 0) + quantity);
     valueBy.set(userId, (valueBy.get(userId) || 0) + quantity * num(asset?.current_mid_price));
     stocksBy.set(userId, (stocksBy.get(userId) || 0) + 1);
+    if (!heldBy.has(userId)) heldBy.set(userId, []);
+    heldBy.get(userId).push({ asset_id: Number(row.asset_id), quantity: round(quantity, 4) });
     const entry = perStock.get(Number(row.asset_id)) || { shares: 0, holders: 0 };
     entry.shares += quantity;
     entry.holders += 1;
@@ -252,6 +257,8 @@ async function caseReport(pool, { accounts, user_ids: userIds } = {}, { actorId 
       shares: round(sharesBy.get(id) || 0, 4),
       holdings_value: round(valueBy.get(id) || 0),
       stocks: stocksBy.get(id) || 0,
+      // Each stock it holds, so a preview for some of the list is exact.
+      holdings: heldBy.get(id) || [],
       pending_orders: num(row.pending_orders),
       referred_by: referredBy.get(id) || null,
       referrals_paid: paidInvites.get(id) || 0,
@@ -413,7 +420,7 @@ async function enforce(pool, actor, body, { now = new Date() } = {}) {
     const assetById = new Map(assets.map((row) => [Number(row.id), row]));
     if (holdings.some((row) => !assetById.has(Number(row.asset_id)))) throw caseError("case_changed", { field: "holdings" });
     const totalShares = holdings.reduce((sum, row) => sum + num(row.quantity), 0);
-    if (releaseShares && Math.abs(totalShares - expectShares) > 1e-6) throw caseError("case_changed", { field: "shares" });
+    if (releaseShares && Math.abs(totalShares - expectShares) > 0.01) throw caseError("case_changed", { field: "shares" });
 
     const toSuspend = users.filter((row) => !suspensionOf(row)?.permanent);
     const { rows: openSessions } = await client.query(
@@ -423,7 +430,7 @@ async function enforce(pool, actor, body, { now = new Date() } = {}) {
     if (!toSuspend.length && !orders.length && !holdings.length && !openSessions.length) {
       await client.query("ROLLBACK");
       return {
-        result: { action_id: null, noop: true, suspended: 0, already_suspended: users.length, sessions_revoked: 0, orders_cancelled: 0, cash_released: 0, shares_released: 0, release_at: null, stocks: [] },
+        result: { action_id: null, noop: true, suspended: 0, already_suspended: users.length, sessions_revoked: 0, orders_cancelled: 0, cash_released: 0, shares_released: 0, release_at: null, stocks: [], accounts: users.map((row) => ({ id: Number(row.id), username: row.username })) },
         after: { revokedUserIds: [], assetIds: [], cancelledOrders: [] },
       };
     }
