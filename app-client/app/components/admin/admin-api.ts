@@ -112,7 +112,8 @@ export type DirectoryFilter = "all" | "unverified" | "suspended" | "frozen" | "s
 export type DirectorySort = "username" | "joined" | "last_seen" | "cash" | "net_worth";
 export type SortDir = "asc" | "desc";
 export type DirectoryUser = AdminUser & { net_worth: number | null };
-export type DirectoryQuery = { q: string; filter: DirectoryFilter; sort: DirectorySort; dir: SortDir; page: number };
+/** `limit`: accounts a page, 50 unless given and 100 at most. */
+export type DirectoryQuery = { q: string; filter: DirectoryFilter; sort: DirectorySort; dir: SortDir; page: number; limit?: number };
 
 export type UserDirectory = {
   users: DirectoryUser[];
@@ -127,8 +128,9 @@ export type UserDirectory = {
   ip_linking?: boolean;
 };
 
-export const fetchUserDirectory = ({ q, filter, sort, dir, page }: DirectoryQuery) => {
+export const fetchUserDirectory = ({ q, filter, sort, dir, page, limit }: DirectoryQuery) => {
   const params = new URLSearchParams({ filter, sort, dir, page: String(page) });
+  if (limit) params.set("limit", String(limit));
   if (q.trim()) params.set("q", q.trim());
   return apiFetch<UserDirectory>(`/api/admin/users/directory?${params.toString()}`, { cache: "no-store" });
 };

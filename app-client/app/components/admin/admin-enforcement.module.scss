@@ -17,35 +17,18 @@
   color: var(--dim);
 }
 
-// ── The list ───────────────────────────────────────────────────────────────
-.loader {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, 14rem);
-  align-items: end;
-  gap: 0.6rem 1rem;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--rule);
+// ── The picks (enforcement-picker.module.scss has the picker itself) ───────
+.back {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--blue);
+  text-decoration: underline;
+  cursor: pointer;
 
-  @include phone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.list {
-  @include num;
-  min-height: 5.5rem;
-  resize: vertical;
-  line-height: 1.45;
-}
-
-.loaderSide {
-  display: grid;
-  gap: 0.45rem;
-  align-content: end;
-
-  button {
-    padding: 0.65rem 1rem;
-    font-size: 0.7rem;
+  &:focus-visible {
+    @include focus-ring;
   }
 }
 

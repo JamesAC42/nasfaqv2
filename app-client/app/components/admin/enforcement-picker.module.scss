@@ -1,0 +1,271 @@
+@use "../../styles/mixins" as *;
+
+// The account picker on /admin/enforcement: a search box, the picks as chips, and one scrolling
+// list with Alt watch and suspended accounts at the top.
+
+.picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+
+  > button {
+    padding: 0.65rem 0.9rem;
+    font-size: 0.7rem;
+  }
+
+  @include phone {
+    > button {
+      flex: 1 1 auto;
+    }
+  }
+}
+
+.search {
+  flex: 1 1 18rem;
+
+  input {
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+  }
+
+  @include phone {
+    flex-basis: 100%;
+
+    // Below 16px, phones zoom the page when the box is tapped.
+    input {
+      font-size: 1rem;
+    }
+  }
+}
+
+// ── Picks ──────────────────────────────────────────────────────────────────
+.picked {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: 1.9rem;
+}
+
+.none {
+  margin: 0;
+  padding: 0.3rem 2px;
+  font-size: 0.8rem;
+  color: var(--dim);
+}
+
+.chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+  max-height: 8.5rem;
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-sm);
+  background: var(--ink-2);
+  font-size: 0.8rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  span {
+    color: var(--dim);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--text);
+
+    span {
+      color: var(--text);
+    }
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+    outline-offset: 0;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  // Typed in and not matched to an account yet.
+  &[data-typed] {
+    border-style: dashed;
+    color: var(--mid);
+  }
+}
+
+// ── The list ───────────────────────────────────────────────────────────────
+.list {
+  max-height: min(27rem, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+
+  &[data-busy] .rows {
+    opacity: 0.7;
+  }
+}
+
+.section + .section {
+  border-top: 1px solid var(--rule);
+}
+
+.head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-height: 2.1rem;
+  padding: 0.25rem 0.7rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--ink-2);
+
+  h3 {
+    @include label;
+    display: flex;
+    gap: 0.45rem;
+    margin: 0;
+    font-size: 0.6rem;
+    color: var(--mid);
+  }
+
+  b {
+    color: var(--text);
+  }
+
+  button {
+    margin-left: auto;
+    color: var(--blue);
+  }
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.65rem;
+  padding: 0.4rem 0.7rem;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+
+  input {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--blue);
+    cursor: inherit;
+  }
+
+  &:hover,
+  &:focus-within {
+    background: var(--ink-2);
+  }
+
+  &[data-checked] {
+    border-left-color: var(--blue);
+    background: var(--ink-2);
+  }
+
+  &[data-off] {
+    cursor: not-allowed;
+
+    b {
+      color: var(--dim);
+    }
+  }
+
+  @include phone {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0.55rem 0.7rem;
+  }
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.4rem;
+  min-width: 0;
+  font-size: 0.88rem;
+
+  b {
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
+
+  small {
+    @include num;
+    font-size: 0.72rem;
+    color: var(--dim);
+  }
+}
+
+.when {
+  font-size: 0.72rem;
+  color: var(--dim);
+  white-space: nowrap;
+
+  [data-new] {
+    color: var(--warn);
+  }
+
+  @include phone {
+    grid-column: 2;
+  }
+}
+
+.enter {
+  @include label;
+  font-size: 0.55rem;
+  color: var(--blue);
+}
+
+.more {
+  margin: 0.25rem 0.35rem;
+}
+
+.note {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.8rem;
+  color: var(--dim);
+
+  &[data-tone="warn"] {
+    color: var(--warn);
+  }
+}
