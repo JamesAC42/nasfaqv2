@@ -21,7 +21,9 @@ import { DEFAULT_RULES, KIND_LABEL, linkLines, plural } from "@/app/components/a
 import { AdminFrame, AdminGate, AdminLoading, useAdminAccess, useNow } from "@/app/components/admin/admin-frame";
 import { joined } from "@/app/components/admin/admin-user-actions";
 import { Notice, Section, adminErrorText, adminUi as ui, ago, fmtCash, fmtCount } from "@/app/components/admin/admin-ui";
+import { EnforcementPicker } from "@/app/components/admin/enforcement-picker";
 import { apiErrorCode, type ApiError } from "@/app/lib/api";
+import { carryTicks, pickEntries, picksDiffer } from "@/app/lib/enforcement-picks.mjs";
 import altStyles from "@/app/components/admin/admin-alt-watch.module.scss";
 import styles from "@/app/components/admin/admin-enforcement.module.scss";
 
@@ -39,6 +41,7 @@ const LINKS_SHOWN = 30;
 /** Accounts younger than this many days get flagged as new, as on Alt watch. */
 const NEW_DAYS = 14;
 
+type Pick = import("@/app/lib/enforcement-picks.mjs").Pick;
 type CaseRequest = { accounts: string[] } | { user_ids: number[] };
 type SortKey = "shares" | "value" | "joined";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
@@ -110,23 +113,6 @@ const agoText = (value: string | null, now: number) => (value ? `${ago(value, no
 
 const sum = (accounts: EnforcementAccount[], pick: (account: EnforcementAccount) => number) => accounts.reduce((total, account) => total + (pick(account) || 0), 0);
 
-/**
- * What the admin pasted, as names and ids. Commas, semicolons and new lines always separate; spaces
- * do too unless one of those is used, since a username can have a space in it.
- */
-function parseList(text: string) {
-  const pieces = /[\n,;]/.test(text) ? text.split(/[\n,;]+/) : text.split(/\s+/);
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const piece of pieces) {
-    const entry = piece.trim().replace(/\s+/g, " ");
-    if (!entry || seen.has(entry.toLowerCase())) continue;
-    seen.add(entry.toLowerCase());
-    out.push(entry);
-  }
-  return out;
-}
-
 /** ?ids=3,1,2 → [1, 2, 3]: unique positive whole numbers. */
 function parseIds(value: string) {
   const ids = value
@@ -147,7 +133,7 @@ function errorText(caught: unknown, phrase: string) {
       return "Enforcement isn’t on for your account (the alt-watch flag), or the API doesn’t have it yet.";
     case "invalid_case":
       if (field === "too_many") return `${MAX_ACCOUNTS} accounts at most. Split the list.`;
-      if (field === "accounts") return "Paste at least one username or account id.";
+      if (field === "accounts") return "Pick at least one account.";
       if (field === "user_ids") return "Those aren’t account ids. Check the list and load it again.";
       return "The API didn’t accept this case. Reload it and try again.";
     case "confirm_mismatch":
@@ -413,7 +399,11 @@ function EnforcementPage() {
   const params = useSearchParams();
   const idsParam = params.get("ids") ?? "";
 
-  const [text, setText] = useState("");
+  const [picks, setPicks] = useState<Pick[]>([]);
+  /** Whether the picker's list shows: until a case is on screen, then when the admin asks for it. */
+  const [browsing, setBrowsing] = useState(!idsParam);
+  /** Goes up after a ban, so the picker reads who's suspended again. */
+  const [pickerVersion, setPickerVersion] = useState(0);
   const [report, setReport] = useState<EnforcementCase | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -434,7 +424,7 @@ function EnforcementPage() {
   const loadSeq = useRef(0);
 
   const load = useCallback(
-    async (body: CaseRequest, options: { fillText?: boolean; keepResult?: boolean } = {}) => {
+    async (body: CaseRequest, options: { syncPicks?: boolean; keepResult?: boolean } = {}) => {
       const seq = ++loadSeq.current;
       setLoading(true);
       setLoadError(null);
@@ -444,23 +434,24 @@ function EnforcementPage() {
         const data = await fetchEnforcementCase(body);
         if (seq !== loadSeq.current) return;
         const key = sortedIds(data.accounts).join(",");
-        // The same accounts again (a reload, or after the action): keep what the admin unticked.
-        const sameList = key === loadedKey.current;
+        const previous = parseIds(loadedKey.current);
         loadedKey.current = key;
         const actionableIds = data.accounts.filter((account) => !account.blocked).map((account) => account.id);
         setReport(data);
-        setSelected((current) => new Set(sameList ? actionableIds.filter((id) => current.has(id)) : actionableIds));
+        // Accounts new to the case are ticked; the ones already in it stay as the admin left them.
+        setSelected((current) => carryTicks(actionableIds, previous, current));
         setConfirmText("");
         setAllStocks(false);
         setAllLinks(false);
-        if (options.fillText) setText(data.accounts.map((account) => account.username).join("\n"));
+        if (options.syncPicks) setPicks(data.accounts.map((account) => ({ id: account.id, label: account.username })));
+        if (data.accounts.length) setBrowsing(false);
         // The URL names the loaded accounts, so the link can go to another admin.
         router.replace(key ? `${pathname}?ids=${key}` : pathname, { scroll: false });
       } catch (caught) {
         if (seq !== loadSeq.current) return;
         setLoadError(errorText(caught, ""));
-        // A link's ids that didn't load stay in the box, so Load can try again.
-        if (options.fillText && "user_ids" in body) setText((current) => (current.trim() ? current : body.user_ids.map((id) => `#${id}`).join("\n")));
+        // A link's ids that didn't load are still picked, so Load can try again.
+        if (options.syncPicks && "user_ids" in body) setPicks((current) => (current.length ? current : body.user_ids.map((id) => ({ id, label: `#${id}` }))));
       } finally {
         if (seq === loadSeq.current) setLoading(false);
       }
@@ -475,7 +466,7 @@ function EnforcementPage() {
     const ids = parseIds(idsParam);
     const key = ids.join(",");
     if (!key || key === loadedKey.current) return;
-    const timer = setTimeout(() => void load({ user_ids: ids }, { fillText: true }), 0);
+    const timer = setTimeout(() => void load({ user_ids: ids }, { syncPicks: true }), 0);
     return () => clearTimeout(timer);
   }, [ready, idsParam, load]);
 
@@ -492,7 +483,9 @@ function EnforcementPage() {
   if (!access.initialized) return <AdminLoading title="Enforcement" />;
   if (!access.isAdmin) return <AdminGate title="Enforcement" signedIn={access.signedIn} need="admins" headline="Admins only." />;
 
-  const list = parseList(text);
+  const caseIds = accounts.map((account) => account.id);
+  // What's picked isn't what's on screen: the case needs loading again before anyone is banned.
+  const stale = Boolean(report) && picksDiffer(picks, caseIds);
   const phrase = `BAN ${chosen.length}`;
 
   // The preview, from the ticked accounts only.
@@ -512,6 +505,7 @@ function EnforcementPage() {
   const releaseAt = report ? new Date(report.hold.release_at).getTime() : 0;
 
   const missing = [
+    stale ? "load your changed picks" : null,
     !chosen.length ? "tick at least one account" : null,
     !reason.trim() ? "write a reason" : null,
     chosen.length && confirmText.trim() !== phrase ? `type ${phrase}` : null,
@@ -527,17 +521,14 @@ function EnforcementPage() {
     });
   const allTicked = actionable.length > 0 && chosen.length === actionable.length;
 
-  const submitList = () => {
-    if (!list.length) return;
-    if (list.length > MAX_ACCOUNTS) {
-      setLoadError(`${MAX_ACCOUNTS} accounts at most. Split the list.`);
-      return;
-    }
-    void load({ accounts: list });
+  const loadPicks = () => {
+    if (picks.length) void load({ accounts: pickEntries(picks) }, { syncPicks: true });
   };
 
-  const reloadCase = (ids = accounts.map((account) => account.id)) => {
-    if (ids.length) void load({ user_ids: ids }, { fillText: true });
+  /** The same accounts again; with `ids`, only those, and the picks follow. */
+  const reloadCase = (ids?: number[]) => {
+    const wanted = ids ?? caseIds;
+    if (wanted.length) void load({ user_ids: wanted }, { syncPicks: Boolean(ids) });
   };
 
   const act = async () => {
@@ -555,7 +546,8 @@ function EnforcementPage() {
       setResult({ outcome, released: release });
       setConfirmText("");
       // The table catches up: suspensions, no shares, no orders.
-      void load({ user_ids: accounts.map((account) => account.id) }, { keepResult: true });
+      void load({ user_ids: caseIds }, { keepResult: true });
+      setPickerVersion((version) => version + 1);
     } catch (caught) {
       const code = apiErrorCode(caught);
       setActError({ text: errorText(caught, phrase), reload: code === "case_changed" || code === "user_not_found" || code === "invalid_case" });
@@ -580,40 +572,18 @@ function EnforcementPage() {
       title="Enforcement"
       blurb="Build a case against accounts you think are one player’s alts or an organized buying group: what they hold, what ties them together, and one action that bans them all and takes their shares back for the market."
     >
-      <form
-        className={styles.loader}
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitList();
-        }}
-      >
-        <label className={ui.field}>
-          <span>Accounts</span>
-          <textarea
-            className={`${ui.input} ${styles.list}`}
-            value={text}
-            rows={4}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={"Usernames or ids, one per line or separated by commas\nname_one, name_two, #1234"}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                submitList();
-              }
-            }}
-          />
-        </label>
-        <div className={styles.loaderSide}>
-          <button type="submit" className={ui.btnPrimary} disabled={loading || !list.length}>
-            {loading ? "Loading…" : "Load"}
-          </button>
-          <small className={styles.sub}>
-            {list.length ? plural(list.length, "entry", "entries") : "Nothing yet"} · {MAX_ACCOUNTS} at most. Names with a space need a line of their own.
-          </small>
-        </div>
-      </form>
+      <EnforcementPicker
+        picks={picks}
+        onPicks={setPicks}
+        onLoad={loadPicks}
+        loading={loading || busy}
+        max={MAX_ACCOUNTS}
+        open={browsing}
+        onOpen={setBrowsing}
+        version={pickerVersion}
+        selfId={access.userId}
+        now={now}
+      />
 
       {loadError ? <Notice>{loadError}</Notice> : null}
       {report?.not_found.length ? (
@@ -629,8 +599,18 @@ function EnforcementPage() {
         </Notice>
       ) : null}
 
+      {stale && accounts.length && !loading ? (
+        <Notice tone="info">
+          Your picks changed. The case below is still the {plural(accounts.length, "account")} you loaded before. Load again to update it, or{" "}
+          <button type="button" className={styles.back} onClick={() => setPicks(accounts.map((account) => ({ id: account.id, label: account.username })))}>
+            go back to {accounts.length === 1 ? "that one" : `those ${fmtCount(accounts.length)}`}
+          </button>
+          .
+        </Notice>
+      ) : null}
+
       {!report ? (
-        <p className={ui.empty}>{loading ? "Loading the case…" : "Paste the accounts above and load them, or open a group from Alt watch."}</p>
+        <p className={ui.empty}>{loading ? "Loading the case…" : "Pick accounts above, then load them. Alt watch and suspended accounts are at the top of the list."}</p>
       ) : !accounts.length ? (
         <p className={ui.empty}>None of those matched an account.</p>
       ) : (
