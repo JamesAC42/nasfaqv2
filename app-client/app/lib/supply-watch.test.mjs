@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NEAR_SOLD_OUT_FLOAT, pickSupplyWatch, supplyRowOf } from "./supply-watch.mjs";
+import { NEAR_SOLD_OUT_FLOAT, pickSupplyWatch, supplyMarkOf, supplyRowOf } from "./supply-watch.mjs";
 
 const open = (symbol, held, max) => ({ symbol, held, max, forSale: max * 0.98 - held, state: "open" });
 const soldOut = (symbol, held, max) => ({ symbol, held, max, forSale: 0, state: "soldOut" });
@@ -61,4 +61,17 @@ test("market assets map to rows by their live flags", () => {
   assert.equal(supplyRowOf({ symbol: "B", circulating_supply: 98, max_supply: 100, shares_for_sale: 0, sold_out: true, trading_state: "open" }).state, "soldOut");
   assert.equal(supplyRowOf({ symbol: "C", circulating_supply: 120, max_supply: 100, shares_for_sale: 0, sold_out: false, trading_state: "buyback" }).state, "buyback");
   assert.deepEqual(supplyRowOf({ symbol: "D", circulating_supply: null, max_supply: null, shares_for_sale: null }), { symbol: "D", held: 0, max: 0, forSale: 0, state: "soldOut" });
+});
+
+test("the board marks what buys can't have, and nothing else", () => {
+  const asset = { symbol: "A", circulating_supply: 2058, max_supply: 2100, shares_for_sale: 0, sold_out: true, trading_state: "open" };
+  assert.equal(supplyMarkOf(asset), "soldOut");
+  assert.equal(supplyMarkOf({ ...asset, held_back: 40 }), "restock");
+  // Less than a share coming back isn't worth waiting for (the stock page's cutoff too).
+  assert.equal(supplyMarkOf({ ...asset, held_back: 0.5 }), "soldOut");
+  assert.equal(supplyMarkOf({ ...asset, circulating_supply: 2300, sold_out: false, trading_state: "buyback" }), "buyback");
+  // Still for sale: no mark, even with more on the way.
+  assert.equal(supplyMarkOf({ ...asset, circulating_supply: 2000, shares_for_sale: 18, sold_out: false, held_back: 40 }), null);
+  // No max shares yet (nothing to sell out).
+  assert.equal(supplyMarkOf({ ...asset, circulating_supply: 0, max_supply: 0 }), null);
 });

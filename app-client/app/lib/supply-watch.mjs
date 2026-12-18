@@ -20,6 +20,22 @@ export function supplyRowOf(/** @type {SupplyAsset} */ asset) {
   return /** @type {SupplyRow} */ ({ symbol: asset.symbol, held: num(asset.circulating_supply), max: num(asset.max_supply), forSale, state });
 }
 
+/**
+ * The mark a stock gets on the market floor's board when buys can't have any: frozen for a buyback,
+ * sold out, or sold out with shares players sold coming back at the next tick (held_back, the supply
+ * hold). Null when it can be bought, held-back shares or not: the mark is about what you can't buy.
+ * The state is supplyRowOf's, so the board and Supply watch always agree. Pass the asset through
+ * releaseHeldBack first, so shares whose tick has passed count as for sale.
+ * @param {SupplyAsset & { held_back?: number | null }} asset
+ * @returns {"soldOut" | "restock" | "buyback" | null}
+ */
+export function supplyMarkOf(asset) {
+  const { state, max } = supplyRowOf(asset);
+  if (state === "open" || !(max > 0)) return null;
+  if (state === "buyback") return "buyback";
+  return num(asset.held_back) >= 1 ? "restock" : "soldOut";
+}
+
 const floatOf = (/** @type {SupplyRow} */ row) => row.held / row.max;
 
 /**

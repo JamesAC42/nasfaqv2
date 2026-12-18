@@ -2,21 +2,25 @@
 
 import Link from "next/link";
 import { memo, useEffect, useMemo, useState } from "react";
+import { FaBan, FaClock, FaSnowflake } from "react-icons/fa6";
 import { ArtSlot } from "@/app/components/common/art-slot";
 import { BuybackBadge } from "@/app/components/common/buyback-badge";
 import { SceneArt } from "@/app/components/common/scene-art";
 import { Oshimark } from "@/app/components/common/oshimark";
 import { Sparkline } from "@/app/components/common/sparkline";
 import { StockChip } from "@/app/components/common/stock-chip";
+import { Term } from "@/app/components/common/tip";
 import { BuybacksNow } from "@/app/components/market/buybacks-now";
 import { compactMoney, num, toneClass, useAssetMap } from "@/app/components/market/bits";
 import { formatCountdown, getMarketClock, TICKS } from "@/app/lib/market-clock";
 import { useTimeFormat } from "@/app/lib/use-display-time";
 import { groupByUnit, unitLabel } from "@/app/lib/market-units";
+import { releaseHeldBack } from "@/app/lib/supply-hold";
+import { supplyMarkOf } from "@/app/lib/supply-watch.mjs";
 import { talentAccent } from "@/app/lib/talent-color";
 import { money, signedPct, timeAgo } from "@/app/lib/time";
 import type { MarketAsset, MarketHubTrade } from "@/app/lib/types";
-import { useNow } from "@/app/lib/use-now";
+import { useNow, useNowEvery } from "@/app/lib/use-now";
 import { threadLines, useThreadPosts } from "@/app/lib/use-thread";
 import { useAuth } from "@/app/providers/auth-provider";
 import { useMotion } from "@/app/providers/motion-provider";
@@ -262,7 +266,20 @@ function tileBg(move: number | null) {
   return t > 0 ? `rgba(46, 227, 142, ${alpha})` : `rgba(255, 68, 96, ${alpha})`;
 }
 
-const Tile = memo(function Tile({ asset, calm }: { asset: MarketAsset; calm: boolean }) {
+type SupplyMark = NonNullable<ReturnType<typeof supplyMarkOf>>;
+
+/** The corner mark on a tile buys can't have, and its key in the legend. */
+function SupplyGlyph({ mark }: { mark: SupplyMark }) {
+  const Icon = mark === "buyback" ? FaSnowflake : mark === "restock" ? FaClock : FaBan;
+  return (
+    <span className={styles.glyph} data-mark={mark} aria-hidden>
+      <Icon />
+    </span>
+  );
+}
+
+/** `markText` says the mark for screen readers ("sold out"); the legend explains it to everyone else. */
+const Tile = memo(function Tile({ asset, calm, mark, markText }: { asset: MarketAsset; calm: boolean; mark: SupplyMark | null; markText: string | null }) {
   const mid = asset.current_mid_price;
   const [previous, setPrevious] = useState(mid);
   // A fresh object per price change, so a second move the same way restarts the fade timer.
@@ -285,9 +302,10 @@ const Tile = memo(function Tile({ asset, calm }: { asset: MarketAsset; calm: boo
       href={`/stocks/${encodeURIComponent(asset.symbol)}`}
       className={`${styles.tile} ${flash?.dir === "up" ? styles.flashUp : flash?.dir === "down" ? styles.flashDown : ""}`}
       style={{ "--bg": tileBg(move) } as React.CSSProperties}
+      data-mark={mark ?? undefined}
       data-peek-stock={asset.symbol}
       prefetch={false}
-      aria-label={`${asset.display_name} ${num(mid)} ${signedPct(move)}`}
+      aria-label={`${asset.display_name} ${num(mid)} ${signedPct(move)}${markText ? `, ${markText}` : ""}`}
     >
       <span className={styles.tSym}>
         {asset.symbol}
@@ -295,13 +313,26 @@ const Tile = memo(function Tile({ asset, calm }: { asset: MarketAsset; calm: boo
       </span>
       <span className={styles.tPx}>{num(mid)}</span>
       <span className={`${styles.tChg} ${ui[toneClass(move)]}`}>{signedPct(move)}</span>
+      {mark ? <SupplyGlyph mark={mark} /> : null}
     </Link>
   );
 });
 
 function Board({ assets }: { assets: MarketAsset[] }) {
   const { calm } = useMotion();
+  const tf = useTimeFormat();
+  // The minute clock puts held-back shares on sale when their tick comes, as the stock page does.
+  const now = useNowEvery(60_000);
   const groups = useMemo(() => groupByUnit(assets), [assets]);
+  const marks = useMemo(() => new Map(assets.map((asset) => [asset.symbol, supplyMarkOf(releaseHeldBack(asset, now))])), [assets, now]);
+  const marked = [...marks.values()];
+  const restock = marked.filter((mark) => mark === "restock").length;
+  const soldOut = marked.filter((mark) => mark === "soldOut").length + restock;
+  const buybacks = marked.filter((mark) => mark === "buyback").length;
+  // Every held share comes back at the same tick, the next one.
+  const backAt = restock ? assets.find((asset) => marks.get(asset.symbol) === "restock")?.held_back_until ?? null : null;
+  const restockAt = backAt ? `at ${tf.clock(new Date(backAt))}` : "at the next tick";
+  const markText: Record<SupplyMark, string> = { soldOut: "sold out", restock: `sold out, restocks ${restockAt}`, buyback: "frozen for a buyback" };
   const up = assets.filter((asset) => (asset.move_24h_pct ?? 0) > 0.00005).length;
   const down = assets.filter((asset) => (asset.move_24h_pct ?? 0) < -0.00005).length;
   return (
@@ -317,6 +348,30 @@ function Board({ assets }: { assets: MarketAsset[] }) {
           </span>
         </div>
       </div>
+      {soldOut || buybacks ? (
+        <div className={styles.marks}>
+          {soldOut ? (
+            <span>
+              <SupplyGlyph mark="soldOut" />
+              <Term k="sold-out">{soldOut} sold out</Term>
+            </span>
+          ) : null}
+          {restock ? (
+            <span>
+              <SupplyGlyph mark="restock" />
+              <Term k="held-back">
+                {restock} {restock === 1 ? "restocks" : "restock"} {restockAt}
+              </Term>
+            </span>
+          ) : null}
+          {buybacks ? (
+            <span>
+              <SupplyGlyph mark="buyback" />
+              <Term k="buyback">{buybacks} in a buyback</Term>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className={styles.groups}>
         {groups.map((group) => {
           const moves = group.assets.map((asset) => asset.move_24h_pct ?? 0);
@@ -328,9 +383,10 @@ function Board({ assets }: { assets: MarketAsset[] }) {
                 <span className={ui[toneClass(avg)]}>{signedPct(avg)}</span>
               </div>
               <div className={styles.tiles}>
-                {group.assets.map((asset) => (
-                  <Tile key={asset.symbol} asset={asset} calm={calm} />
-                ))}
+                {group.assets.map((asset) => {
+                  const mark = marks.get(asset.symbol) ?? null;
+                  return <Tile key={asset.symbol} asset={asset} calm={calm} mark={mark} markText={mark ? markText[mark] : null} />;
+                })}
               </div>
             </div>
           );
