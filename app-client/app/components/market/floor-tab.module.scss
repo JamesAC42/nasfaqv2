@@ -439,6 +439,83 @@
   }
 }
 
+// Buys can't have this one. Sold out: hatched and faded toward the page, with a solid corner mark, in
+// neutral ink because the tile's red and green already mean the day's move. A buyback: frozen blue.
+// The numbers keep their own colors, so they read the same as on any tile.
+.tile[data-mark] {
+  --fade: color-mix(in srgb, var(--ink) 34%, transparent);
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--ink) 42%, transparent) 4px 7px),
+    linear-gradient(var(--fade), var(--fade)),
+    var(--bg, var(--ink-3));
+
+  // The oshimark.
+  .tSym > :last-child {
+    opacity: 0.55;
+    filter: grayscale(1);
+  }
+}
+
+.tile[data-mark="buyback"] {
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--blue) 12%, transparent) 4px 7px),
+    color-mix(in srgb, var(--blue) 16%, var(--ink-3));
+  box-shadow: inset 0 0 0 1px var(--blue-line);
+}
+
+// The mark itself: a filled square in the tile's corner, and the same square in the legend.
+.glyph {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  background: var(--text);
+  color: var(--ink);
+
+  svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  &[data-mark="restock"] {
+    background: var(--warn);
+  }
+
+  &[data-mark="buyback"] {
+    background: var(--blue);
+    color: var(--blue-ink);
+  }
+
+  .tile & {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+
+    // The narrowest phones: room for a double-digit move beside it.
+    @media (max-width: 350px) {
+      width: 14px;
+      height: 14px;
+    }
+  }
+}
+
+.marks {
+  @include num;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: -0.1rem 0 0.6rem;
+  font-size: 0.656rem;
+  color: var(--mid);
+
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+}
+
 .tSym {
   @include num(normal);
   display: flex;
