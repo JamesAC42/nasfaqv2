@@ -1,0 +1,254 @@
+@use "../../styles/mixins" as *;
+
+// The report's ranked lists (report-lists.tsx). listLayout works out each panel's order and span for
+// the desktop and tablet grids; a phone has one column and keeps the plain order.
+
+$top: 6; // TOP in report-lists.tsx
+
+@mixin wide-only {
+  @media (min-width: #{$bp-desktop + 0.02px}) {
+    @content;
+  }
+}
+
+@mixin mid-only {
+  @media (min-width: #{$bp-phone + 0.02px}) and (max-width: $bp-desktop) {
+    @content;
+  }
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  // Every panel draws its right and bottom hairline; the ones on the outer edge fall outside and are cut.
+  overflow: clip;
+  border-bottom: 1px solid var(--rule);
+
+  @include mid-only {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include wide-only {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    &[data-cols="2"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 -1px -1px 0;
+  padding: 0.875rem 1rem 0;
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  // Clear of the site header and the market tabs. On a phone the header's heights are 0 while it's
+  // hidden, and scrolling up brings it back, so it always counts as shown (4.875rem).
+  scroll-margin-top: max(calc(var(--rail-height) + var(--tape-height) + env(safe-area-inset-top, 0px) + 4.5rem), calc(4.875rem + env(safe-area-inset-top, 0px) + 4.5rem));
+
+  @include mid-only {
+    order: var(--mid-order);
+    grid-column: span var(--mid-span);
+  }
+
+  @include wide-only {
+    order: var(--wide-order);
+    grid-column: span var(--wide-span);
+  }
+}
+
+.count {
+  @include num;
+  margin-left: 0.6rem;
+  font-size: inherit;
+  letter-spacing: 0;
+  color: var(--dim);
+}
+
+.rows {
+  margin-bottom: 0.6rem;
+  column-gap: 2rem;
+  column-rule: 1px solid var(--rule);
+  // Hides the hairline above the first row of every column.
+  clip-path: inset(1px -0.25rem -0.25rem -0.25rem);
+
+  > a,
+  > a:first-of-type {
+    break-inside: avoid;
+    border-top: 1px solid var(--rule);
+    // With or without a bar, so the columns stay level.
+    min-height: 2rem;
+  }
+
+  @include mid-only {
+    columns: var(--mid-span);
+  }
+
+  @include wide-only {
+    columns: var(--wide-span);
+  }
+}
+
+.rowsEnd {
+  margin-bottom: 0.6rem;
+}
+
+// Closed: the top rows only, as many as fill the panel's columns.
+.panel:not([data-open]) .rows {
+  @media (max-width: $bp-phone) {
+    > :nth-child(n + #{$top + 1}) {
+      display: none;
+    }
+  }
+}
+
+@for $span from 1 through 4 {
+  .panel[data-wide="#{$span}"]:not([data-open]) .rows > :nth-child(n + #{$top * $span + 1}) {
+    @include wide-only {
+      display: none;
+    }
+  }
+
+  .panel[data-mid="#{$span}"]:not([data-open]) .rows > :nth-child(n + #{$top * $span + 1}) {
+    @include mid-only {
+      display: none;
+    }
+  }
+}
+
+// Open: every row, numbered, down each column in turn.
+.panel[data-open] .rows {
+  counter-reset: rank;
+  animation: list-open var(--dur-med) var(--ease-out);
+
+  > a {
+    grid-template-columns: 1.35rem 20px 40px minmax(0, 1fr) auto;
+    counter-increment: rank;
+
+    &::before {
+      @include num;
+      content: counter(rank);
+      font-size: 0.625rem;
+      text-align: right;
+      color: var(--dim);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes list-open {
+  from {
+    opacity: 0;
+    transform: translateY(-0.35rem);
+  }
+}
+
+.rest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.75rem;
+  @include num;
+  font-size: 0.656rem;
+
+  > span:first-child {
+    margin-right: 0.25rem;
+    color: var(--dim);
+  }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid var(--rule-2);
+    font-weight: 700;
+
+    &:hover {
+      border-color: var(--text);
+    }
+  }
+}
+
+// The panel's bottom edge is the button. Pinned to the foot so the ones on a row line up.
+.more {
+  @include label;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: auto -1rem 0;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: none;
+  font-size: 0.625rem;
+  color: var(--dim);
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+
+  i {
+    width: 0.35rem;
+    height: 0.35rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-0.1rem) rotate(45deg);
+  }
+
+  &:hover {
+    color: var(--blue);
+    background: var(--ink-2);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+    outline-offset: -2px;
+  }
+
+  // In reach all the way down a long list.
+  &[aria-expanded="true"] {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    background: var(--ink);
+    color: var(--mid);
+
+    i {
+      transform: translateY(0.1rem) rotate(225deg);
+    }
+
+    &:hover {
+      color: var(--blue);
+    }
+
+    // Above the bottom menu, where there is one.
+    @include tablet-down {
+      bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  &:not([aria-expanded="true"]) {
+    @include wide-only {
+      &[data-full-wide] {
+        display: none;
+      }
+    }
+
+    @include mid-only {
+      &[data-full-mid] {
+        display: none;
+      }
+    }
+  }
+
+  @include phone {
+    padding: 0.8rem 1rem;
+  }
+}

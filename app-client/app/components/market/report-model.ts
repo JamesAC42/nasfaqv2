@@ -20,6 +20,8 @@ export type DayRow = {
   /** Price change over the session (fraction). */
   pchg: number | null;
   volume: number;
+  /** Shares traded the session before (null: not known). */
+  volumeBefore: number | null;
 };
 
 /** A talent in today's session while its ticks are still landing: prices only. */
@@ -81,6 +83,7 @@ export function buildDays(assets: MarketAsset[], maxDays = 14): DayModel {
         prem: close !== null && markAfter > 0 ? (close - markAfter) / markAfter : null,
         pchg: close !== null && prevClose ? (close - prevClose) / prevClose : null,
         volume: cur.volume_shares ?? 0,
+        volumeBefore: prev.volume_shares ?? null,
       };
       rows.set(date, row);
       byDate.set(date, [...(byDate.get(date) ?? []), row]);

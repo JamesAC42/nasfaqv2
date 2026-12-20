@@ -8,12 +8,14 @@ import { Oshimark } from "@/app/components/common/oshimark";
 import { StockChip } from "@/app/components/common/stock-chip";
 import { compactMoney, num, RankRow, Seg, toneClass, useAssetMap } from "@/app/components/market/bits";
 import { AreaLine } from "@/app/components/market/mini-charts";
+import { ReportLists, type ListEntry, type ReportList } from "@/app/components/market/report-lists";
 import { buildDays, dateLabel, markIndex, type DayModel, type DayRow } from "@/app/components/market/report-model";
 import { adjustmentLabel, adjustmentShare, buildPaths, GapChart, TalentDay, useSession, type TalentPath } from "@/app/components/market/report-day";
 import { apiFetch } from "@/app/lib/api";
 import { TICKS } from "@/app/lib/market-clock";
 import { useTimeFormat } from "@/app/lib/use-display-time";
 import { groupByUnit, unitLabel, unitName } from "@/app/lib/market-units";
+import { adjustmentMoves, FLAT, volumeShift } from "@/app/lib/report-lists.mjs";
 import { talentAccent } from "@/app/lib/talent-color";
 import { money, signedPct } from "@/app/lib/time";
 import type { DailyReport, MarketAdjustmentOutcome, ReportRow, SessionBreakdown } from "@/app/lib/types";
@@ -401,20 +403,30 @@ function Ticks({ date, session }: { date: string; session?: SessionBreakdown | n
   if (!adjustments) return null;
   const maxMove = Math.max(0.0001, ...recaps.map((recap) => recap.avg_abs_move_pct ?? 0));
   const label = (key: string) => TICKS.find((tick) => tick.key === key)?.label ?? key;
-  const row = (item: MarketAdjustmentOutcome, value: string, tone: "up" | "down" | "flat") => (
-    <RankRow
-      key={`${item.symbol}-${item.interval_key}-${value}`}
-      symbol={item.symbol}
-      icon={bySymbol.get(item.symbol.toUpperCase())?.icon ?? item.icon}
-      detail={`${label(item.interval_key)} · ${item.applied_at ? tf.clock(item.applied_at) : ""}${item.reasons?.length ? ` · ${item.reasons[0].text}` : ""}`}
-      tone="flat"
-      valueTone={tone}
-      value={value}
-    />
-  );
-  const up = rows.filter((item) => (item.move_pct ?? 0) > 0).sort((a, b) => (b.move_pct ?? 0) - (a.move_pct ?? 0)).slice(0, 5);
-  const down = rows.filter((item) => (item.move_pct ?? 0) < 0).sort((a, b) => (a.move_pct ?? 0) - (b.move_pct ?? 0)).slice(0, 5);
-  const empty = <p className={ui.empty}>Not in the recent adjustment history.</p>;
+  // Every landed adjustment from the day's own breakdown; the recent feed stands in while that loads.
+  const moves = session
+    ? adjustmentMoves(session)
+    : rows.map((item) => ({ symbol: item.symbol, key: item.interval_key, applied_at: item.applied_at ?? null, move: item.move_pct ?? 0, reasons: item.reasons ?? [] }));
+  const landed = TICKS.filter((tick) => moves.some((item) => item.key === tick.key)).map((tick) => ({ value: tick.key as string, label: tick.label }));
+  const movesList = (tone: "up" | "down"): ReportList => ({
+    id: `moves-${tone}`,
+    title: `Largest adjustment moves ${tone}`,
+    tone,
+    groups: landed,
+    empty: session ? "None yet." : "Not in the recent adjustment history.",
+    entries: moves
+      .filter((item) => (tone === "up" ? item.move > FLAT : item.move < -FLAT))
+      .sort((a, b) => Math.abs(b.move) - Math.abs(a.move))
+      .map((item) => ({
+        id: `${item.symbol}-${item.key}`,
+        group: item.key,
+        symbol: item.symbol,
+        icon: bySymbol.get(item.symbol.toUpperCase())?.icon,
+        detail: `${label(item.key)} · ${item.applied_at ? tf.clock(item.applied_at) : ""}${item.reasons.length ? ` · ${item.reasons[0].text}` : ""}`,
+        valueTone: tone,
+        value: pct(item.move),
+      })),
+  });
   return (
     <section className={styles.ticks}>
       <div className={ui.secHead}>
@@ -471,141 +483,122 @@ function Ticks({ date, session }: { date: string; session?: SessionBreakdown | n
           );
         })}
       </div>
-      <div className={styles.tkb}>
-        <div className={ui.sec}>
-          <div className={ui.secHead}>
-            <h2 className={ui.up}>Largest adjustment moves up</h2>
-          </div>
-          {up.length ? up.map((item) => row(item, pct(item.move_pct), "up")) : empty}
-        </div>
-        <div className={ui.sec}>
-          <div className={ui.secHead}>
-            <h2 className={ui.down}>Largest adjustment moves down</h2>
-          </div>
-          {down.length ? down.map((item) => row(item, pct(item.move_pct), "down")) : empty}
-        </div>
-      </div>
+      <ReportLists wide={2} className={styles.moves} lists={[movesList("up"), movesList("down")]} />
     </section>
   );
 }
 
 // ── Report lists ─────────────────────────────────────────────────────────
+/** "+2,100%", "−38%": volume swings run to thousands of percent. */
+const wholePct = (value: number) => `${value > 0 ? "+" : value < 0 ? "-" : "±"}${Math.abs(Math.round(value * 100)).toLocaleString("en-US")}%`;
+const shares = (value: number) => `${Math.round(value).toLocaleString("en-US")} sh`;
+const loadingOr = (loading: boolean, text: string) => (loading ? "Loading…" : text);
+
+/** Talents by what adjustments (or trading) did to them, biggest move either way first; the ones it didn't move are last. */
+function moveEntries(paths: Map<string, TalentPath>, key: "adj" | "trade", icon: (symbol: string) => string | null | undefined, detail: (path: TalentPath) => string): ListEntry[] {
+  const items = [...paths.values()].sort((a, b) => Math.abs(b[key]) - Math.abs(a[key]) || a.symbol.localeCompare(b.symbol));
+  const top = Math.max(0.0001, Math.abs(items[0]?.[key] ?? 0));
+  if (!items.some((path) => Math.abs(path[key]) > FLAT)) return [];
+  return items.map((path) => {
+    const tone = toneClass(path[key]);
+    return { symbol: path.symbol, icon: icon(path.symbol), detail: detail(path), bar: tone === "flat" ? null : Math.abs(path[key]) / top, tone, value: pct(path[key]) };
+  });
+}
+
 function Lists({ rows, report, paths }: { rows: DayRow[]; report: DailyReport | null | undefined; paths: Map<string, TalentPath> }) {
   const bySymbol = useAssetMap();
   const icon = (symbol: string) => bySymbol.get(symbol.toUpperCase())?.icon;
-  const byFd = [...rows].sort((a, b) => b.fd - a.fd);
-  const maxFd = Math.max(0.0001, ...rows.map((row) => Math.abs(row.fd)));
-  const list = (title: string, hint: string, tone: "up" | "down" | "", content: React.ReactNode) => (
-    <div className={ui.sec}>
-      <div className={ui.secHead}>
-        <h2 className={tone ? ui[tone] : undefined}>{title}</h2>
-        <span className={ui.aside}>{hint}</span>
-      </div>
-      {content}
-    </div>
-  );
-  const fromReport = (items: ReportRow[] | undefined, value: (row: ReportRow) => number | null | undefined, format: (row: ReportRow) => string, detail: (row: ReportRow) => string, tone: (row: ReportRow) => "up" | "down" | "flat") => {
-    const clean = (items ?? []).slice(0, 6);
-    if (!clean.length) return <p className={ui.empty}>{report === undefined ? "Loading…" : "Not in this report."}</p>;
-    const max = Math.max(0.0001, ...clean.map((row) => Math.abs(value(row) ?? 0)));
-    return clean.map((row) => <RankRow key={row.symbol} symbol={row.symbol} icon={icon(row.symbol)} detail={detail(row)} bar={Math.abs(value(row) ?? 0) / max} tone={tone(row)} value={format(row)} />);
+  const symbolsOf = (items: DayRow[]) => items.map((row) => row.asset.symbol);
+
+  const target = (tone: "up" | "down"): ReportList => {
+    const items = rows.filter((row) => (tone === "up" ? row.fd > FLAT : row.fd < -FLAT)).sort((a, b) => Math.abs(b.fd) - Math.abs(a.fd));
+    const max = Math.max(0.0001, ...rows.map((row) => Math.abs(row.fd)));
+    return {
+      id: `target-${tone}`,
+      title: `Target ${tone}`,
+      hint: "moved by the settlement",
+      tone,
+      empty: "None.",
+      entries: items.map((row) => ({ symbol: row.asset.symbol, icon: icon(row.asset.symbol), detail: `${num(row.markBefore)} → ${num(row.markAfter)}`, bar: Math.abs(row.fd) / max, tone, value: pct(row.fd) })),
+      rest: { label: "Didn’t move:", symbols: symbolsOf(rows.filter((row) => Math.abs(row.fd) <= FLAT)) },
+    };
   };
+
+  // Price over the whole day, open to close (the stored report is written at 09:00, before the day trades).
+  const price = (tone: "up" | "down"): ReportList => {
+    const all = [...paths.values()];
+    const items = all.filter((path) => (tone === "up" ? path.total > FLAT : path.total < -FLAT)).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
+    const max = Math.max(0.0001, Math.abs(items[0]?.total ?? 0));
+    return {
+      id: `price-${tone}`,
+      title: tone === "up" ? "Breakouts" : "Drawdowns",
+      hint: "price, open to close",
+      empty: loadingOr(!paths.size, "None."),
+      entries: items.map((path) => ({ symbol: path.symbol, icon: icon(path.symbol), detail: `${num(path.open)} → ${num(path.now)}`, bar: Math.abs(path.total) / max, tone, value: pct(path.total) })),
+      rest: { label: "Closed where they opened:", symbols: all.filter((path) => Math.abs(path.total) <= FLAT).map((path) => path.symbol) },
+    };
+  };
+
+  // Volumes come from the day's own candles. The stored report's are from the day before: it's
+  // written at 09:00, as this day starts trading.
+  const shift = volumeShift(rows);
+  const cash = (row: DayRow) => compactMoney(row.volume * (row.close ?? 0));
+  const flow = (items: typeof shift.faster): ListEntry[] =>
+    items.map(({ row, change }) => ({ symbol: row.asset.symbol, icon: icon(row.asset.symbol), detail: `${shares(row.volumeBefore ?? 0)} → ${shares(row.volume)}`, tone: toneClass(change), value: wholePct(change) }));
+  const traded = rows.filter((row) => row.volume > 0).sort((a, b) => b.volume - a.volume);
+  const untraded: ReportList["rest"] = { label: "No trades:", symbols: symbolsOf(rows.filter((row) => row.volume <= 0)) };
+  const maxVolume = Math.max(1, traded[0]?.volume ?? 0);
+
+  const supply: ReportList = report?.supply_watch
+    ? {
+        id: "supply",
+        title: "Supply watch",
+        hint: "left for sale",
+        empty: "Not in this report.",
+        entries: report.supply_watch.map((row) => {
+          const out = row.trading_state === "buyback" || row.shares_for_sale <= 0;
+          return {
+            symbol: row.symbol,
+            icon: icon(row.symbol),
+            detail: `${Math.round(row.held).toLocaleString("en-US")} of ${Math.round(row.max_supply).toLocaleString("en-US")} held`,
+            bar: row.max_supply ? Math.min(1, row.held / row.max_supply) : 0,
+            tone: out ? "down" : "flat",
+            value: row.trading_state === "buyback" ? "BUYBACK" : out ? "SOLD OUT" : Math.floor(row.shares_for_sale).toLocaleString("en-US"),
+          };
+        }),
+      }
+    : {
+        id: "supply",
+        title: "Dilution watch",
+        hint: "new shares",
+        empty: loadingOr(report === undefined, "Not in this report."),
+        entries: (report?.notable_treasury_emissions ?? [])
+          .filter((row) => (row.emission ?? 0) > 0)
+          .map((row) => ({ symbol: row.symbol, icon: icon(row.symbol), detail: `closed ${num(row.market_price)}`, tone: "flat", value: `${num(row.emission, 1)} sh` })),
+      };
+
   return (
-    <div className={styles.grid}>
-      {list(
-        "Target up",
-        "moved by the settlement",
-        "up",
-        byFd.slice(0, 6).map((row) => <RankRow key={row.asset.symbol} symbol={row.asset.symbol} icon={icon(row.asset.symbol)} detail={`${num(row.markBefore)} → ${num(row.markAfter)}`} bar={Math.abs(row.fd) / maxFd} tone="up" value={pct(row.fd)} />),
-      )}
-      {list(
-        "Target down",
-        "moved by the settlement",
-        "down",
-        byFd
-          .slice(-6)
-          .reverse()
-          .map((row) => <RankRow key={row.asset.symbol} symbol={row.asset.symbol} icon={icon(row.asset.symbol)} detail={`${num(row.markBefore)} → ${num(row.markAfter)}`} bar={Math.abs(row.fd) / maxFd} tone="down" value={pct(row.fd)} />),
-      )}
-      {/* Price over the whole day, open to close (the stored report is written at 09:00, before the day trades). */}
-      {(["up", "down"] as const).map((tone) => {
-        const items = [...paths.values()]
-          .filter((path) => (tone === "up" ? path.total > 0.00005 : path.total < -0.00005))
-          .sort((a, b) => (tone === "up" ? b.total - a.total : a.total - b.total))
-          .slice(0, 6);
-        const top = Math.max(0.0001, ...items.map((path) => Math.abs(path.total)));
-        return (
-          <Fragment key={tone}>
-            {list(
-              tone === "up" ? "Breakouts" : "Drawdowns",
-              "price, open to close",
-              "",
-              items.length ? (
-                items.map((path) => (
-                  <RankRow key={path.symbol} symbol={path.symbol} icon={icon(path.symbol)} detail={`${num(path.open)} → ${num(path.now)}`} bar={Math.abs(path.total) / top} tone={tone} value={pct(path.total)} />
-                ))
-              ) : (
-                <p className={ui.empty}>{paths.size ? "None." : "Loading…"}</p>
-              ),
-            )}
-          </Fragment>
-        );
-      })}
-      {(["adj", "trade"] as const).map((key) => {
-        const items = [...paths.values()].filter((path) => Math.abs(path[key]) > 0.00005).sort((a, b) => Math.abs(b[key]) - Math.abs(a[key])).slice(0, 6);
-        const top = Math.max(0.0001, ...items.map((path) => Math.abs(path[key])));
-        return (
-          <Fragment key={key}>
-            {list(
-              key === "adj" ? "Adjustments did most" : "Trading did most",
-              key === "adj" ? "the four adjustments together" : "what players moved between them",
-              "",
-              items.length ? (
-                items.map((path) => (
-                  <RankRow
-                    key={path.symbol}
-                    symbol={path.symbol}
-                    icon={icon(path.symbol)}
-                    detail={key === "adj" ? `trading ${pct(path.trade)}` : `adjustments ${pct(path.adj)}`}
-                    bar={Math.abs(path[key]) / top}
-                    tone={path[key] >= 0 ? "up" : "down"}
-                    value={pct(path[key])}
-                  />
-                ))
-              ) : (
-                <p className={ui.empty}>{paths.size ? "Nothing moved." : "Loading…"}</p>
-              ),
-            )}
-          </Fragment>
-        );
-      })}
-      {list(
-        "Flow acceleration",
-        "volume vs the session before",
-        "",
-        fromReport(report?.volume_winners, (row) => row.volume_change_pct, (row) => pct(row.volume_change_pct), (row) => `${compactMoney(row.volume_cash)} · ${(row.volume_shares ?? 0).toLocaleString("en-US")} sh`, (row) => toneClass(row.volume_change_pct)),
-      )}
-      {report?.supply_watch
-        ? list(
-            "Supply watch",
-            "left for sale",
-            "",
-            report.supply_watch.slice(0, 6).map((row) => (
-              <RankRow
-                key={row.symbol}
-                symbol={row.symbol}
-                icon={icon(row.symbol)}
-                detail={`${Math.round(row.held).toLocaleString("en-US")} of ${Math.round(row.max_supply).toLocaleString("en-US")} held`}
-                bar={row.max_supply ? Math.min(1, row.held / row.max_supply) : 0}
-                tone={row.trading_state === "buyback" || row.shares_for_sale <= 0 ? "down" : "flat"}
-                value={row.trading_state === "buyback" ? "BUYBACK" : row.shares_for_sale <= 0 ? "SOLD OUT" : `${Math.floor(row.shares_for_sale).toLocaleString("en-US")}`}
-              />
-            )),
-          )
-        : list("Dilution watch", "new shares", "", fromReport(report?.notable_treasury_emissions?.filter((row) => (row.emission ?? 0) > 0),(row) => row.emission, (row) => `${num(row.emission, 1)} sh`, (row) => `closed ${num(row.market_price)}`, () => "flat"))}
-      {list("Most traded", "shares, the session", "", fromReport(report?.top_volume, (row) => row.volume_shares, (row) => `${(row.volume_shares ?? 0).toLocaleString("en-US")} sh`, (row) => compactMoney(row.volume_cash), () => "flat"))}
-      {list("Going quiet", "volume vs the session before", "", fromReport(report?.volume_losers, (row) => row.volume_change_pct, (row) => pct(row.volume_change_pct), (row) => `${compactMoney(row.volume_cash)} · ${(row.volume_shares ?? 0).toLocaleString("en-US")} sh`, (row) => toneClass(row.volume_change_pct)))}
-    </div>
+    <ReportLists
+      lists={[
+        target("up"),
+        target("down"),
+        price("up"),
+        price("down"),
+        { id: "adj", title: "Adjustments did most", hint: "the four adjustments together", empty: loadingOr(!paths.size, "Nothing moved."), entries: moveEntries(paths, "adj", icon, (path) => `trading ${pct(path.trade)}`) },
+        { id: "trade", title: "Trading did most", hint: "what players moved between them", empty: loadingOr(!paths.size, "Nothing moved."), entries: moveEntries(paths, "trade", icon, (path) => `adjustments ${pct(path.adj)}`) },
+        { id: "faster", title: "Flow acceleration", hint: "volume vs the session before", empty: "None.", entries: flow(shift.faster), rest: { label: "Traded, after none the session before:", symbols: symbolsOf(shift.fresh) } },
+        { id: "quieter", title: "Going quiet", hint: "volume vs the session before", empty: "None.", entries: flow(shift.quieter), rest: { label: "Same as the session before:", symbols: symbolsOf(shift.same) } },
+        supply,
+        {
+          id: "volume",
+          title: "Most traded",
+          hint: "shares, the session",
+          empty: "No trades.",
+          entries: traded.map((row) => ({ symbol: row.asset.symbol, icon: icon(row.asset.symbol), detail: cash(row), bar: row.volume / maxVolume, tone: "flat", value: shares(row.volume) })),
+          rest: untraded,
+        },
+      ]}
+    />
   );
 }
 
@@ -655,43 +648,41 @@ function LiveSession({
         ? `A red day so far: ${down} of ${rows.length} down, ${bottom.asset.display_name} hit hardest`
         : `A split day so far as ${top.asset.display_name} climbs and ${bottom.asset.display_name} slides`;
   const pathOf = (symbol: string) => paths.get(symbol.toUpperCase()) ?? null;
-  const byMove = (key: "adj" | "trade") =>
-    [...paths.values()]
-      .filter((path) => Math.abs(path[key]) > 0.00005)
-      .sort((a, b) => Math.abs(b[key]) - Math.abs(a[key]))
-      .slice(0, 6);
-  const list = (title: string, hint: string, tone: "up" | "down" | "", content: React.ReactNode) => (
-    <div className={ui.sec}>
-      <div className={ui.secHead}>
-        <h2 className={tone ? ui[tone] : undefined}>{title}</h2>
-        <span className={ui.aside}>{hint}</span>
-      </div>
-      {content}
-    </div>
-  );
   const max = Math.max(0.0001, ...rows.map((row) => Math.abs(row.pchg)));
-  const priceRow = (row: (typeof rows)[number], tone: "up" | "down") => (
-    <RankRow key={row.asset.symbol} symbol={row.asset.symbol} icon={icon(row.asset.symbol)} detail={`${num(row.prevClose)} → ${num(row.price)}`} bar={Math.abs(row.pchg) / max} tone={tone} value={pct(row.pchg)} />
-  );
-  const moveRows = (key: "adj" | "trade") => {
-    const items = byMove(key);
-    const top = Math.max(0.0001, ...items.map((path) => Math.abs(path[key])));
-    return items.length ? (
-      items.map((path) => (
-        <RankRow
-          key={path.symbol}
-          symbol={path.symbol}
-          icon={icon(path.symbol)}
-          detail={key === "adj" ? `${path.landed} adjustment${path.landed === 1 ? "" : "s"} · trading ${pct(path.trade)}` : `adjustments ${pct(path.adj)}`}
-          bar={Math.abs(path[key]) / top}
-          tone={path[key] >= 0 ? "up" : "down"}
-          value={pct(path[key])}
-        />
-      ))
-    ) : (
-      <p className={ui.empty}>{session === undefined ? "Loading…" : "Nothing yet."}</p>
-    );
-  };
+  const price = (tone: "up" | "down"): ReportList => ({
+    id: `price-${tone}`,
+    title: tone === "up" ? "Up so far" : "Down so far",
+    hint: "price since the last close",
+    tone,
+    empty: `Nothing ${tone} yet.`,
+    entries: rows
+      .filter((row) => (tone === "up" ? row.pchg > FLAT : row.pchg < -FLAT))
+      .sort((a, b) => Math.abs(b.pchg) - Math.abs(a.pchg))
+      .map((row) => ({ symbol: row.asset.symbol, icon: icon(row.asset.symbol), detail: `${num(row.prevClose)} → ${num(row.price)}`, bar: Math.abs(row.pchg) / max, tone, value: pct(row.pchg) })),
+    rest: { label: "No change yet:", symbols: rows.filter((row) => Math.abs(row.pchg) <= FLAT).map((row) => row.asset.symbol) },
+  });
+  const noMoves = loadingOr(session === undefined, "Nothing yet.");
+  const traded = rows.filter((row) => row.volume > 0).sort((a, b) => b.volume - a.volume);
+  const lists: ReportList[] = [
+    price("up"),
+    price("down"),
+    {
+      id: "adj",
+      title: "Adjustments did most",
+      hint: "what the landed adjustments moved",
+      empty: noMoves,
+      entries: moveEntries(paths, "adj", icon, (path) => `trading ${pct(path.trade)}`),
+    },
+    { id: "trade", title: "Trading did most", hint: "what players moved around them", empty: noMoves, entries: moveEntries(paths, "trade", icon, (path) => `adjustments ${pct(path.adj)}`) },
+    {
+      id: "volume",
+      title: "Most traded",
+      hint: "shares, so far",
+      empty: "No trades yet.",
+      entries: traded.map((row) => ({ symbol: row.asset.symbol, icon: icon(row.asset.symbol), detail: compactMoney(row.volume * row.price), bar: row.volume / traded[0].volume, tone: "flat", value: shares(row.volume) })),
+      rest: { label: "No trades yet:", symbols: rows.filter((row) => row.volume <= 0).map((row) => row.asset.symbol) },
+    },
+  ];
   const tableRows = rows.map((row) => ({ ...row, path: pathOf(row.asset.symbol) }));
 
   return (
@@ -770,27 +761,7 @@ function LiveSession({
       </div>
       <Ticks date={live.date} session={session} />
 
-      <div className={styles.grid}>
-        {list("Up so far", "price since the last close", "up", up ? rows.filter((row) => row.pchg > 0.00005).slice(0, 6).map((row) => priceRow(row, "up")) : <p className={ui.empty}>Nothing up yet.</p>)}
-        {list(
-          "Down so far",
-          "price since the last close",
-          "down",
-          down ? [...rows].reverse().filter((row) => row.pchg < -0.00005).slice(0, 6).map((row) => priceRow(row, "down")) : <p className={ui.empty}>Nothing down yet.</p>,
-        )}
-        {list("Adjustments did most", "what the landed adjustments moved", "", moveRows("adj"))}
-        {list("Trading did most", "what players moved around them", "", moveRows("trade"))}
-        {list(
-          "Most traded",
-          "shares, so far",
-          "",
-          [...rows]
-            .filter((row) => row.volume > 0)
-            .sort((a, b) => b.volume - a.volume)
-            .slice(0, 6)
-            .map((row) => <RankRow key={row.asset.symbol} symbol={row.asset.symbol} icon={icon(row.asset.symbol)} detail={compactMoney(row.volume * row.price)} tone="flat" value={`${row.volume.toLocaleString("en-US")} sh`} />),
-        )}
-      </div>
+      <ReportLists lists={lists} />
 
       <Angle
         date={live.date}

@@ -597,7 +597,8 @@ async function settleMarketDay(pool, { marketDate, sourceMarketDate = null, forc
 }
 
 /**
- * Stocks worth watching for supply: buybacks, sold out, and the ones with the least left for sale.
+ * Every stock's supply as the day opens, tightest first: buybacks, sold out, then the least left for
+ * sale. The report lists them all and counts how many are sold out.
  * Shares sold since the last tick count as for sale here (no supply_holds read): a day's report.
  */
 async function listSupplyWatch(client) {
@@ -620,8 +621,7 @@ async function listSupplyWatch(client) {
         trading_state: row.trading_state,
       };
     })
-    .sort((a, b) => (a.trading_state === "buyback" ? -1 : 0) - (b.trading_state === "buyback" ? -1 : 0) || (a.for_sale_pct ?? 1) - (b.for_sale_pct ?? 1))
-    .slice(0, 8);
+    .sort((a, b) => (a.trading_state === "buyback" ? -1 : 0) - (b.trading_state === "buyback" ? -1 : 0) || (a.for_sale_pct ?? 1) - (b.for_sale_pct ?? 1));
 }
 
 function computeSettlementSupplies({ maxSupply, circulatingSupply, treasurySupply, emissionApplied }) {
