@@ -1261,7 +1261,7 @@ export type DailyReport = {
   volume_losers?: ReportRow[];
   top_volume?: ReportRow[];
   notable_treasury_emissions?: ReportRow[];
-  /** Stocks worth watching for supply: buybacks, sold out, least left for sale. */
+  /** Every stock by how little is left for sale: buybacks and sold out first (older reports kept only the first 8). */
   supply_watch?: SupplyWatchRow[];
   /** Buybacks that ended at this Open (players sold back under the max). */
   buybacks_ended?: Array<{ symbol: string; display_name: string; shares_bought: number | null; cash_paid: number | null }>;

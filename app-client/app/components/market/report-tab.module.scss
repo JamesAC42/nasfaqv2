@@ -485,93 +485,9 @@
   color: var(--dim);
 }
 
-.tkb {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-
-  > div {
-    border-right: 1px solid var(--rule);
-    border-bottom: 0;
-
-    &:last-child {
-      border-right: 0;
-    }
-  }
-
-  @include desktop-down {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-
-    > div:nth-child(2) {
-      border-right: 0;
-    }
-
-    > div:nth-child(3) {
-      grid-column: 1 / -1;
-      border-top: 1px solid var(--rule);
-    }
-  }
-
-  @include phone {
-    grid-template-columns: minmax(0, 1fr);
-
-    > div {
-      border-right: 0;
-      border-top: 1px solid var(--rule);
-    }
-
-    > div:first-child {
-      border-top: 0;
-    }
-  }
-}
-
-// ── Lists ────────────────────────────────────────────────────────────────
-.grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--rule);
-
-  > div {
-    border-right: 1px solid var(--rule);
-
-    &:nth-child(4n) {
-      border-right: 0;
-    }
-
-    &:nth-last-child(-n + 4) {
-      border-bottom: 0;
-    }
-  }
-
-  @include desktop-down {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-
-    > div {
-      border-right: 1px solid var(--rule);
-      border-bottom: 1px solid var(--rule);
-
-      &:nth-child(2n) {
-        border-right: 0;
-      }
-
-      &:nth-last-child(-n + 2) {
-        border-bottom: 0;
-      }
-    }
-  }
-
-  @include phone {
-    grid-template-columns: minmax(0, 1fr);
-
-    > div {
-      border-right: 0 !important;
-      border-bottom: 1px solid var(--rule) !important;
-
-      &:last-child {
-        border-bottom: 0 !important;
-      }
-    }
-  }
+// The two lists under the adjustments share the section's bottom hairline.
+.moves {
+  border-bottom: 0;
 }
 
 // ── Angle ────────────────────────────────────────────────────────────────
